@@ -84,7 +84,8 @@ def test_quiet_output_and_exit_code() -> None:
     failing = run_contrast("#777777", "#ffffff", "--check", "--quiet")
     assert failing.returncode == 1
     assert "0 pass, 1 fail (AA)" in failing.stdout
-    assert "contrast: 4.48:1" in failing.stdout
+    # Ratios truncate toward zero (WCAG 1.4.3 never rounds up): 4.478089 -> 4.47.
+    assert "contrast: 4.47:1" in failing.stdout
 
     passing = run_contrast("#000000", "#ffffff", "--quiet")
     assert passing.returncode == 0
@@ -211,17 +212,18 @@ def test_malformed_hex_rgb_hsl_and_non_finite_colors_exit_two(bad_color: str) ->
 @pytest.mark.parametrize(
     ("fg", "bg", "expected"),
     [
-        ("#0008", "#ffffff", "4.48"),
+        # Displayed ratios truncate toward zero so sub-threshold pairs never round up.
+        ("#0008", "#ffffff", "4.47"),
         ("hsl(0 0 0)", "#ffffff", "21.00"),
-        ("hsl(0.5turn 100 50)", "#000000", "16.75"),
-        ("hsl(200grad 100% 50%)", "#000000", "16.75"),
-        ("hsl(3.14159265rad 100% 50%)", "#000000", "16.75"),
+        ("hsl(0.5turn 100 50)", "#000000", "16.74"),
+        ("hsl(200grad 100% 50%)", "#000000", "16.74"),
+        ("hsl(3.14159265rad 100% 50%)", "#000000", "16.74"),
         ("rgb(10%, 10%, 10%)", "white", "17.49"),
-        ("rgb(+0e0 0 0 / .5)", "white", "3.98"),
+        ("rgb(+0e0 0 0 / .5)", "white", "3.97"),
         ("rgb(0 0 0 / 80%)", "white", "12.63"),
-        ("hsl(0 0% 0% / 50%)", "white", "3.98"),
+        ("hsl(0 0% 0% / 50%)", "white", "3.97"),
         ("#000000", "rgba(0, 0, 0, 0.5)", "5.28"),
-        ("rgba(255, 255, 255, 0.9)", "rgba(0, 0, 0, 0.8)", "10.56"),
+        ("rgba(255, 255, 255, 0.9)", "rgba(0, 0, 0, 0.8)", "10.55"),
     ],
 )
 def test_css_color4_hsl_angles_unitless_and_rgba_hex(fg: str, bg: str, expected: str) -> None:
@@ -251,3 +253,278 @@ def test_color_hex_rounding_and_flatten_clamping() -> None:
         color_cls(0.0, 255.0, 0.0, 1.0),
     )
     assert clamped_neg_alpha == color_cls(0.0, 255.0, 0.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    "overflow_hue",
+    [
+        "hsl(1e307turn 100% 50%)",
+        "hsl(1e307rad 100% 50%)",
+    ],
+)
+def test_aud56_overflowing_finite_hue_exits_two(overflow_hue: str) -> None:
+    result = run_contrast(overflow_hue, "#ffffff")
+    assert result.returncode == 2
+    assert "error:" in result.stderr
+
+
+@pytest.mark.parametrize("empty_payload", ["[]", '{"pairs": []}'])
+def test_aud56_empty_pairs_fail_closed(empty_payload: str) -> None:
+    result = run_contrast("--pairs", "-", "--check", input_text=empty_payload)
+    assert result.returncode == 2
+    assert "error:" in result.stderr
+
+
+def test_aud56_ratio_truncates_toward_zero_and_never_prints_450_fail() -> None:
+    text_res = run_contrast("#767776", "#ffffff", "--check")
+    assert text_res.returncode == 1
+    assert "contrast: 4.49:1" in text_res.stdout
+    assert "contrast: 4.50:1" not in text_res.stdout
+    assert "AA (4.5:1): FAIL" in text_res.stdout
+
+    json_res = run_contrast("#767776", "#ffffff", "--json", "--check")
+    assert json_res.returncode == 1
+    entry = json.loads(json_res.stdout)[0]
+    assert entry["ratio"] == 4.49
+    assert entry["aa"] is False
+
+
+def test_aud56_multiline_function_and_cli_flag_validation() -> None:
+    multiline = run_contrast("rgb(\n  27\n  25\n  22\n)", "#f7f6f2", "--check")
+    assert multiline.returncode == 0, multiline.stderr
+
+    empty_pairs_flag = run_contrast("--pairs", "")
+    assert empty_pairs_flag.returncode == 2
+    assert "error:" in empty_pairs_flag.stderr
+
+    for conflicting in (
+        ("--pairs", "-", "#000000", "#ffffff"),
+        ("--pairs", "-", "--size", "large"),
+        ("--pairs", "-", "--label", "extra"),
+        ("--tokens", "tokens.css", "#000000", "#ffffff"),
+    ):
+        res = run_contrast(*conflicting)
+        assert res.returncode == 2, conflicting
+
+
+def test_aud56_combinations_with_tokens_and_warning_without_tokens(tmp_path: Path) -> None:
+    assets = REPO_ROOT / "skills" / "frontend-design" / "assets"
+    pairs_path = assets / "token-contrast-pairs.json"
+    tokens_path = assets / "tokens.css"
+
+    # Full standalone validation: 64 literal pairs + 35 semantic combinations = 99 checks.
+    full = run_contrast(
+        "--pairs", str(pairs_path), "--tokens", str(tokens_path), "--check", "--quiet"
+    )
+    assert full.returncode == 0, full.stderr + full.stdout
+    assert "Summary: 99 pass, 0 fail (AA)" in full.stdout
+    assert "warning:" not in full.stderr.lower()
+
+    # Without --tokens, combinations must not be skipped silently.
+    without_tokens = run_contrast("--pairs", str(pairs_path), "--check", "--quiet")
+    assert without_tokens.returncode == 0
+    assert "Summary: 64 pass, 0 fail (AA)" in without_tokens.stdout
+    assert "warning:" in without_tokens.stderr.lower()
+    assert "35" in without_tokens.stderr
+
+    # A failing semantic combination must fail --check with exit code 1.
+    bad_css = tmp_path / "bad-tokens.css"
+    bad_css.write_text(
+        ":root { --color-text: #888888; --color-surface: #999999; }\n",
+        encoding="utf-8",
+    )
+    bad_pairs = tmp_path / "bad-pairs.json"
+    bad_pairs.write_text(
+        json.dumps(
+            {
+                "pairs": [],
+                "combinations": [
+                    {
+                        "label": "light: text / surface",
+                        "theme": "light",
+                        "fg": "--color-text",
+                        "bg": "--color-surface",
+                        "size": "normal",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    failing_combo = run_contrast("--pairs", str(bad_pairs), "--tokens", str(bad_css), "--check")
+    assert failing_combo.returncode == 1
+    assert "light: text / surface" in failing_combo.stdout
+
+    # Unknown token inside combinations must fail closed with exit code 2.
+    broken_pairs = tmp_path / "broken-pairs.json"
+    broken_pairs.write_text(
+        json.dumps(
+            {
+                "pairs": [],
+                "combinations": [
+                    {
+                        "label": "light: missing / surface",
+                        "theme": "light",
+                        "fg": "--color-does-not-exist",
+                        "bg": "--color-surface",
+                        "size": "normal",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    unresolved = run_contrast("--pairs", str(broken_pairs), "--tokens", str(bad_css), "--check")
+    assert unresolved.returncode == 2
+    assert "error:" in unresolved.stderr
+
+
+def test_aud56_css_token_parser_scoping_cycles_and_malformed_inputs(tmp_path: Path) -> None:
+    def combo_file(name: str, combos: list[object], pairs: list[object] | None = None) -> Path:
+        p = tmp_path / name
+        p.write_text(json.dumps({"pairs": pairs or [], "combinations": combos}), encoding="utf-8")
+        return p
+
+    light_combo = [
+        {
+            "label": "light: fg / bg",
+            "theme": "light",
+            "fg": "--color-fg",
+            "bg": "--color-bg",
+            "size": "normal",
+        }
+    ]
+    dark_combo = [
+        {
+            "label": "dark: fg / bg",
+            "theme": "dark",
+            "fg": "--color-fg",
+            "bg": "--color-bg",
+            "size": "normal",
+        }
+    ]
+    p_light = combo_file("light.json", light_combo)
+    p_dark = combo_file("dark.json", dark_combo)
+
+    # 1. @media overrides (top-level and nested) + nested selectors must NOT override default tokens.
+    scoped_css = tmp_path / "scoped.css"
+    scoped_css.write_text(
+        "@layer tokens {\n"
+        "  :root {\n"
+        "    --color-fg: #888888;\n"
+        "    --color-bg: #999999;\n"
+        "    @media (prefers-contrast: more) { --color-fg: #000000; }\n"
+        "    .inverted { --color-fg: #000000; }\n"
+        "  }\n"
+        "}\n"
+        "@media (prefers-contrast: more) {\n"
+        "  :root { --color-fg: #000000; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    scoped_res = run_contrast("--pairs", str(p_light), "--tokens", str(scoped_css), "--check")
+    assert scoped_res.returncode == 1, scoped_res.stdout + scoped_res.stderr
+
+    # 2. Missing trailing semicolon, :root[data-theme="dark"], unquoted [data-theme=dark],
+    #    var() fallback, and CSS comments containing fake declarations/braces.
+    valid_css = tmp_path / "valid.css"
+    valid_css.write_text(
+        ":root { /* fake } --color-fg: #888888; */\n"
+        "  --color-fg: var(--missing, #111111);\n"
+        "  --color-bg: #ffffff\n"
+        "}\n"
+        ":root[data-theme='dark'] {\n"
+        "  --color-fg: #ffffff;\n"
+        "  --color-bg: #111111\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    for pf, expected_colors in (
+        (p_light, "fg #111111  bg #ffffff"),
+        (p_dark, "fg #ffffff  bg #111111"),
+    ):
+        ok = run_contrast("--pairs", str(pf), "--tokens", str(valid_css), "--check")
+        assert ok.returncode == 0, ok.stdout + ok.stderr
+        assert expected_colors in ok.stdout
+
+    unquoted_dark_css = tmp_path / "unquoted-dark.css"
+    unquoted_dark_css.write_text(
+        ":root { --color-fg: #888888; --color-bg: #999999 }\n"
+        "[data-theme=dark] { --color-fg: #ffffff; --color-bg: #000000 }\n",
+        encoding="utf-8",
+    )
+    ok_unquoted = run_contrast(
+        "--pairs", str(p_dark), "--tokens", str(unquoted_dark_css), "--check"
+    )
+    assert ok_unquoted.returncode == 0, ok_unquoted.stdout + ok_unquoted.stderr
+
+    # 3. Cyclic var() MUST fail closed even when a fallback is supplied (both declaration orders).
+    for idx, decls in enumerate(
+        (
+            "--color-fg: var(--color-fg, #000000); --color-bg: #ffffff;",
+            "--color-fg: var(--b); --b: var(--color-fg, #000000); --color-bg: #ffffff;",
+            "--b: var(--color-fg, #000000); --color-fg: var(--b); --color-bg: #ffffff;",
+        )
+    ):
+        cyc_css = tmp_path / f"cycle-{idx}.css"
+        cyc_css.write_text(f":root {{ {decls} }}\n", encoding="utf-8")
+        cyc_res = run_contrast("--pairs", str(p_light), "--tokens", str(cyc_css), "--check")
+        assert cyc_res.returncode == 2, f"cycle case {idx} should fail closed: {cyc_res.stdout}"
+        assert "error:" in cyc_res.stderr
+
+    # 4. Unclosed '{', unclosed '/*' comment, and unclosed quote must fail closed (rc=2).
+    for idx, broken in enumerate(
+        (
+            ":root { --color-fg: #000000; --color-bg: #ffffff;",
+            ":root { /* unclosed comment --color-fg: #000000; --color-bg: #ffffff; }",
+            ':root { --note: "unclosed; --color-fg: #000000; --color-bg: #ffffff; }',
+            ":root { --color-fg: #000000; --color-bg: #ffffff; } }",
+        )
+    ):
+        malformed_css = tmp_path / f"malformed-{idx}.css"
+        malformed_css.write_text(broken, encoding="utf-8")
+        res = run_contrast("--pairs", str(p_light), "--tokens", str(malformed_css), "--check")
+        assert res.returncode == 2, f"malformed CSS {idx} should fail closed"
+        assert "error:" in res.stderr
+
+    # 5. Bad/empty --tokens must fail closed even when pairs JSON has NO combinations.
+    literal_only = tmp_path / "literal-only.json"
+    literal_only.write_text(
+        json.dumps({"pairs": [{"fg": "#000000", "bg": "#ffffff", "size": "normal"}]}),
+        encoding="utf-8",
+    )
+    missing_tokens = run_contrast(
+        "--pairs", str(literal_only), "--tokens", str(tmp_path / "nope.css"), "--check"
+    )
+    assert missing_tokens.returncode == 2
+    assert "error:" in missing_tokens.stderr
+
+    empty_tokens_flag = run_contrast("--pairs", str(literal_only), "--tokens", "")
+    assert empty_tokens_flag.returncode == 2
+    assert "error:" in empty_tokens_flag.stderr
+
+    # 6. Malformed combinations payloads must fail closed (rc=2).
+    for idx, payload in enumerate(
+        (
+            {"pairs": [], "combinations": "not-a-list"},
+            {"pairs": [], "combinations": ["not-an-object"]},
+            {"pairs": [], "combinations": [{"label": "x", "theme": "light", "fg": "--color-fg"}]},
+            {
+                "pairs": [],
+                "combinations": [
+                    {
+                        "label": "sepia: fg / bg",
+                        "theme": "sepia",
+                        "fg": "--color-fg",
+                        "bg": "--color-bg",
+                        "size": "normal",
+                    }
+                ],
+            },
+        )
+    ):
+        bad_payload = tmp_path / f"bad-combos-{idx}.json"
+        bad_payload.write_text(json.dumps(payload), encoding="utf-8")
+        res = run_contrast("--pairs", str(bad_payload), "--tokens", str(valid_css), "--check")
+        assert res.returncode == 2, f"bad combos {idx} should fail closed"
+        assert "error:" in res.stderr

@@ -213,13 +213,17 @@ Prevents layout shift when a modal locks scroll or content grows.
 ### `@starting-style`
 
 ```css
+dialog {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out),
+    display var(--duration-normal) allow-discrete;
+}
 dialog[open] {
   opacity: 1;
   transform: translateY(0);
-  transition:
-    opacity var(--duration-normal),
-    transform var(--duration-normal),
-    display var(--duration-normal) allow-discrete;
 }
 @starting-style {
   dialog[open] {
@@ -395,6 +399,7 @@ Tailwind v4 uses CSS-first config. Illustrative project values; map the real rol
 
 @theme {
   --color-canvas: oklch(0.97 0.01 80);
+  --color-surface: oklch(0.99 0.005 80);
   --color-ink: oklch(0.22 0.02 80);
   --color-accent: oklch(0.62 0.16 55);
   --font-display: "Archivo", sans-serif;

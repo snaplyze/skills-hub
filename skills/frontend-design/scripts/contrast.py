@@ -7,7 +7,7 @@ Usage:
     python3 contrast.py "#1b1916" "#f7f6f2" --label "body on canvas"
     python3 contrast.py "#2f8f7f" "#f7f6f2" --size ui
     python3 contrast.py --pairs palette.json
-    python3 contrast.py --pairs palette.json --check
+    python3 contrast.py --pairs palette.json --tokens tokens.css --check
     python3 contrast.py --self-test
 
 Supported color formats:
@@ -15,7 +15,7 @@ Supported color formats:
     rgb(27 25 22), rgb(27, 25, 22), rgb(10% 9% 8%)
     rgba(27, 25, 22, 0.8), rgb(27 25 22 / 80%)
     hsl(30 20% 20%), hsl(30, 20%, 20%), hsla(30 20% 20% / 0.8)
-    transparent, white, black
+    transparent, white, black, red, green, blue
 
 Alpha is composited over the background. If the background itself is
 translucent, it is first composited over white; document the real backdrop
@@ -50,7 +50,7 @@ NAMED_COLORS = {
 }
 
 HEX_RE = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
-FN_RE = re.compile(r"^([a-zA-Z]+)\((.*)\)$")
+FN_RE = re.compile(r"^([a-zA-Z]+)\((.*)\)$", re.DOTALL)
 CSS_NUMBER_RE = re.compile(
     r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$",
     re.IGNORECASE | re.ASCII,
@@ -59,6 +59,10 @@ HUE_RE = re.compile(
     r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$",
     re.IGNORECASE | re.ASCII,
 )
+CSS_VAR_CALL_RE = re.compile(r"var\(", re.IGNORECASE)
+CSS_CUSTOM_PROP_RE = re.compile(r"^--[a-zA-Z0-9_-]+$")
+RATIO_EPS = 1e-12
+_CSS_CYCLE = object()
 
 
 @dataclass(frozen=True)
@@ -136,6 +140,8 @@ def parse_hue(value: str) -> float:
         angle *= 0.9
     elif unit == "turn":
         angle *= 360.0
+    if not math.isfinite(angle):
+        raise ValueError(f"Hue value overflows finite range: {value!r}")
     return angle % 360.0
 
 
@@ -303,18 +309,24 @@ def thresholds(size: str) -> tuple[float, float, str]:
 def check_pair(fg: Color, bg: Color, label: str, size: str = "normal") -> Result:
     aa_threshold, aaa_threshold, size_label = thresholds(size)
     ratio = contrast_ratio(fg, bg)
-    aa = ratio + 1e-9 >= aa_threshold
-    aaa = (ratio + 1e-9 >= aaa_threshold) if not math.isnan(aaa_threshold) else False
+    aa = ratio + RATIO_EPS >= aa_threshold
+    aaa = (ratio + RATIO_EPS >= aaa_threshold) if not math.isnan(aaa_threshold) else False
     return Result(label, fg, bg, ratio, size, aa, aaa, aa_threshold, aaa_threshold, size_label)
+
+
+def _display_ratio(ratio: float) -> float:
+    """Truncate contrast ratio to 2 decimal places toward zero (WCAG never rounds up)."""
+    return math.floor((ratio + RATIO_EPS) * 100.0) / 100.0
 
 
 def format_result(result: Result) -> str:
     aaa_threshold = result.aaa_threshold
     size_label = result.size_label or thresholds(result.size)[2]
+    shown_ratio = _display_ratio(result.ratio)
     lines = [
         f"{result.label}",
         f"  fg {result.fg.hex()}  bg {result.bg.hex()}  size: {size_label}",
-        f"  contrast: {result.ratio:.2f}:1",
+        f"  contrast: {shown_ratio:.2f}:1",
         f"  AA ({result.threshold:.1f}:1): {'PASS' if result.aa else 'FAIL'}",
     ]
     if math.isnan(aaa_threshold):
@@ -324,24 +336,266 @@ def format_result(result: Result) -> str:
     return "\n".join(lines)
 
 
-def load_pairs(path: str) -> list[dict]:
+def _resolve_theme_tokens(raw_map: dict[str, str]) -> dict[str, str]:
+    cache: dict[str, str | None] = {}
+
+    def resolve_expr(expr: str, stack: frozenset[str]) -> str | object | None:
+        out: list[str] = []
+        idx = 0
+        length = len(expr)
+        while idx < length:
+            m = CSS_VAR_CALL_RE.search(expr, idx)
+            if not m:
+                out.append(expr[idx:])
+                break
+            out.append(expr[idx : m.start()])
+            # Find matching ')' for var(...).
+            depth = 1
+            scan = m.end()
+            comma_pos = -1
+            while scan < length and depth > 0:
+                c = expr[scan]
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                elif c == "," and depth == 1 and comma_pos == -1:
+                    comma_pos = scan
+                scan += 1
+            if depth != 0:
+                return None
+            if comma_pos == -1:
+                name = expr[m.end() : scan - 1].strip()
+                fallback: str | None = None
+            else:
+                name = expr[m.end() : comma_pos].strip()
+                fallback = expr[comma_pos + 1 : scan - 1].strip()
+            if not CSS_CUSTOM_PROP_RE.fullmatch(name):
+                return None
+            val = resolve_prop(name, stack)
+            if val is _CSS_CYCLE:
+                # Per CSS Custom Properties Level 1 §3, cyclic properties are
+                # guaranteed-invalid and must not apply fallback values.
+                return _CSS_CYCLE
+            if val is None:
+                if fallback is None or not fallback:
+                    return None
+                val = resolve_expr(fallback, stack)
+                if val is _CSS_CYCLE or val is None:
+                    return val
+            assert isinstance(val, str)
+            out.append(val)
+            idx = scan
+        result = "".join(out).strip()
+        return result or None
+
+    def resolve_prop(prop: str, stack: frozenset[str]) -> str | object | None:
+        if prop in stack:
+            return _CSS_CYCLE
+        if prop in cache:
+            return cache[prop]
+        raw_val = raw_map.get(prop)
+        if raw_val is None:
+            return None
+        val = resolve_expr(raw_val, stack | {prop})
+        if val is not _CSS_CYCLE:
+            assert val is None or isinstance(val, str)
+            cache[prop] = val
+        return val
+
+    resolved: dict[str, str] = {}
+    for prop in raw_map:
+        val = resolve_prop(prop, frozenset())
+        if isinstance(val, str):
+            resolved[prop] = val
+    return resolved
+
+
+def _selector_targets(header: str) -> list[str]:
+    targets: list[str] = []
+    has_light = False
+    has_dark = False
+    for selector in header.split(","):
+        compact = re.sub(r"\s+", "", selector).replace("'", '"')
+        if compact == ":root":
+            has_light = True
+        elif compact in (
+            '[data-theme="dark"]',
+            "[data-theme=dark]",
+            ':root[data-theme="dark"]',
+            ":root[data-theme=dark]",
+        ):
+            has_dark = True
+    if has_light:
+        targets.append("light")
+    if has_dark:
+        targets.append("dark")
+    return targets
+
+
+def _is_layer_at_rule(header: str) -> bool:
+    low = header.lstrip().lower()
+    return low == "@layer" or (low.startswith("@layer") and low[6:7].isspace())
+
+
+def _css_theme_tokens(css_text: str) -> dict[str, dict[str, str]]:
+    """Extract custom properties for :root (light) and dark-theme selectors."""
+    theme_maps: dict[str, dict[str, str]] = {"light": {}, "dark": {}}
+    stack: list[str] = []
+    buffer: list[str] = []
+    in_quote = ""
+    i = 0
+    n = len(css_text)
+
+    def record_declaration() -> None:
+        decl = "".join(buffer).strip()
+        buffer.clear()
+        if not stack or not decl.startswith("--") or ":" not in decl:
+            return
+        if not all(_is_layer_at_rule(parent) for parent in stack[:-1]):
+            return
+        targets = _selector_targets(stack[-1])
+        if not targets:
+            return
+        prop, val = decl.split(":", 1)
+        prop = prop.strip()
+        val = val.strip()
+        if not CSS_CUSTOM_PROP_RE.fullmatch(prop) or not val:
+            return
+        for theme in targets:
+            theme_maps[theme][prop] = val
+
+    while i < n:
+        ch = css_text[i]
+        if in_quote:
+            buffer.append(ch)
+            if ch == "\\" and i + 1 < n:
+                buffer.append(css_text[i + 1])
+                i += 2
+                continue
+            if ch == in_quote:
+                in_quote = ""
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and css_text[i + 1] == "*":
+            end = css_text.find("*/", i + 2)
+            if end == -1:
+                raise ValueError("Unclosed CSS comment in tokens stylesheet")
+            buffer.append(" ")
+            i = end + 2
+            continue
+        if ch in ("'", '"'):
+            in_quote = ch
+            buffer.append(ch)
+            i += 1
+            continue
+        if ch == "{":
+            stack.append("".join(buffer).strip())
+            buffer.clear()
+        elif ch == "}":
+            if not stack:
+                raise ValueError("Unexpected '}' in tokens stylesheet")
+            record_declaration()
+            stack.pop()
+        elif ch == ";":
+            record_declaration()
+        else:
+            buffer.append(ch)
+        i += 1
+
+    if in_quote:
+        raise ValueError("Unclosed CSS string in tokens stylesheet")
+    if stack:
+        raise ValueError("Unclosed '{' block in tokens stylesheet")
+
+    # Dark theme inherits :root primitives and light tokens unless overridden.
+    merged_dark = dict(theme_maps["light"])
+    merged_dark.update(theme_maps["dark"])
+    theme_maps["dark"] = merged_dark
+
+    return {theme: _resolve_theme_tokens(raw_map) for theme, raw_map in theme_maps.items()}
+
+
+def load_pairs(path: str, tokens_path: str | None = None) -> list[dict]:
     if path == "-":
         data = json.load(sys.stdin)
     else:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
+
+    combinations: list[dict] = []
     if isinstance(data, dict):
+        raw_combinations = data.get("combinations")
+        if raw_combinations is not None:
+            if not isinstance(raw_combinations, list):
+                raise TypeError("Pairs file 'combinations' must be a JSON list")
+            combinations = raw_combinations
         data = data.get("pairs", data.get("colors"))
         if data is None:
             raise ValueError("Pairs file object needs a 'pairs' or 'colors' list")
     if not isinstance(data, list):
         raise TypeError("Pairs file must be a JSON list or an object with a 'pairs' list")
+
+    items: list[dict] = []
     for index, item in enumerate(data):
         if not isinstance(item, dict):
             raise TypeError(f"Pair {index} is not an object")
         if "fg" not in item or "bg" not in item:
             raise ValueError(f"Pair {index} needs 'fg' and 'bg'")
-    return data
+        items.append(item)
+
+    resolved_tokens: dict[str, dict[str, str]] | None = None
+    if tokens_path is not None:
+        with open(tokens_path, encoding="utf-8") as handle:
+            resolved_tokens = _css_theme_tokens(handle.read())
+
+    if combinations:
+        if resolved_tokens is None:
+            print(
+                f"warning: skipping {len(combinations)} semantic combination(s); "
+                "pass --tokens <tokens.css> to validate them too",
+                file=sys.stderr,
+            )
+        else:
+            for index, combo in enumerate(combinations):
+                if not isinstance(combo, dict):
+                    raise TypeError(f"Combination {index} is not an object")
+                for field in ("label", "theme", "fg", "bg", "size"):
+                    if (
+                        field not in combo
+                        or not isinstance(combo[field], str)
+                        or not combo[field].strip()
+                    ):
+                        raise ValueError(
+                            f"Combination {index} needs non-empty string field {field!r}"
+                        )
+                theme = combo["theme"].strip()
+                if theme not in resolved_tokens:
+                    raise ValueError(f"Combination {index} has unknown theme {theme!r}")
+                fg_token = combo["fg"].strip()
+                bg_token = combo["bg"].strip()
+                fg_val = resolved_tokens[theme].get(fg_token)
+                if fg_val is None:
+                    raise ValueError(
+                        f"Combination {index} ({combo['label']!r}): unresolved {theme} token {fg_token!r}"
+                    )
+                bg_val = resolved_tokens[theme].get(bg_token)
+                if bg_val is None:
+                    raise ValueError(
+                        f"Combination {index} ({combo['label']!r}): unresolved {theme} token {bg_token!r}"
+                    )
+                items.append(
+                    {
+                        "label": combo["label"],
+                        "fg": fg_val,
+                        "bg": bg_val,
+                        "size": combo["size"],
+                    }
+                )
+
+    if not items:
+        raise ValueError("Pairs file contains no color pairs")
+    return items
 
 
 def run_pairs(items: Iterable[dict]) -> list[Result]:
@@ -360,8 +614,8 @@ def self_test() -> int:
         ("black on white", "#000000", "#ffffff", "normal", 21.0, True),
         ("white on black", "#ffffff", "#000000", "normal", 21.0, True),
         ("#767676 on white", "#767676", "#ffffff", "normal", 4.54, True),
-        ("#777777 on white", "#777777", "#ffffff", "normal", 4.48, False),
-        ("large gray on white", "#777777", "#ffffff", "large", 4.48, True),
+        ("#777777 on white", "#777777", "#ffffff", "normal", 4.47, False),
+        ("large gray on white", "#777777", "#ffffff", "large", 4.47, True),
         ("blue on white", "#0000ff", "#ffffff", "normal", 8.59, True),
         ("alpha black on white", "#00000080", "#ffffff", "normal", 4.00, False),
     ]
@@ -374,7 +628,7 @@ def self_test() -> int:
         if status == "FAIL":
             failures += 1
         print(
-            f"{status}: {label}: {result.ratio:.2f}:1 "
+            f"{status}: {label}: {_display_ratio(result.ratio):.2f}:1 "
             f"(expected {expected:.2f}, AA={'PASS' if result.aa else 'FAIL'})"
         )
     return 1 if failures else 0
@@ -391,11 +645,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--label", default=None, help="Human-readable pair label")
     parser.add_argument(
         "--size",
-        default="normal",
+        default=None,
         choices=["normal", "large", "ui"],
         help="Text size or non-text UI (default: normal)",
     )
     parser.add_argument("--pairs", metavar="FILE", help="JSON file of color pairs, or - for stdin")
+    parser.add_argument(
+        "--tokens",
+        metavar="CSS",
+        default=None,
+        help="CSS token sheet used with --pairs to resolve semantic combinations",
+    )
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
     parser.add_argument(
         "--quiet",
@@ -418,14 +678,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.self_test:
         return self_test()
 
+    if args.pairs is not None:
+        if args.fg is not None or args.bg is not None:
+            parser.error("Cannot combine --pairs with positional fg/bg colors")
+        if args.label is not None or args.size is not None:
+            parser.error("Cannot combine --pairs with --label or --size")
+    elif args.tokens is not None:
+        parser.error("--tokens requires --pairs")
+
     try:
-        if args.pairs:
-            results = run_pairs(load_pairs(args.pairs))
+        if args.pairs is not None:
+            if not args.pairs:
+                raise ValueError("Empty --pairs path")
+            if args.tokens is not None and not args.tokens:
+                raise ValueError("Empty --tokens path")
+            results = run_pairs(load_pairs(args.pairs, tokens_path=args.tokens))
         else:
             if not args.fg or not args.bg:
                 parser.error("Provide fg and bg, or use --pairs")
             label = args.label or f"{args.fg} on {args.bg}"
-            results = [check_pair(parse_color(args.fg), parse_color(args.bg), label, args.size)]
+            size = args.size or "normal"
+            results = [check_pair(parse_color(args.fg), parse_color(args.bg), label, size)]
     except (ValueError, TypeError, OSError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -437,7 +710,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "fg": result.fg.hex(),
                 "bg": result.bg.hex(),
                 "size": result.size,
-                "ratio": round(result.ratio, 2),
+                "ratio": _display_ratio(result.ratio),
                 "aa": result.aa,
                 "aaa": None if math.isnan(result.aaa_threshold) else result.aaa,
                 "aa_threshold": result.threshold,
