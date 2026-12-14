@@ -16,6 +16,12 @@ Good contributions:
 
 Please open an issue or a discussion before a large new skill so the scope can be agreed on. Do not add a skill that duplicates an existing one without explaining the difference.
 
+### Issues and AI-assisted reports
+
+- Ground bug reports and skill improvements in an **observed failure**: include the prompt or command, what happened, and (for skill behavior issues) the harness, model, reasoning effort, approximate context fullness, and relevant `SKILL.md` or `references/` line.
+- AI-assisted drafts are fine, provided you verify every cited file path, line number, and command output locally before posting and remove speculation.
+- Never paste secrets, private URLs, personal data, or unredacted logs into public issues or pull requests.
+
 ## Development setup
 
 Requirements:

@@ -41,6 +41,15 @@ body:
       required: true
 
   - type: textarea
+    id: observed_failure
+    attributes:
+      label: Observed failure or recurring gap
+      description: Cite concrete sessions, prompts, or failure modes where current skills fell short (avoid speculative rules without observed failure).
+      placeholder: Describe the prompt/task, what the agent did wrong without the proposed change, and how often it recurs.
+    validations:
+      required: false
+
+  - type: textarea
     id: proposal
     attributes:
       label: Proposed solution
