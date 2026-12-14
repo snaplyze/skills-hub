@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests._helpers import ISOLATED_GIT_CONFIG_ARGS, isolated_git_env
 
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIGNERS = ROOT / "docs" / "release-signing" / "allowed_signers"
 SIGNERS_README = ROOT / "docs" / "release-signing" / "README.md"
 RELEASE_PROCESS = ROOT / "docs" / "release-process.md"
+RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 
 KEY_TYPES = frozenset(
     {
@@ -33,6 +35,7 @@ KEY_TYPES = frozenset(
 @dataclass(frozen=True)
 class SignedTagFixture:
     repo: Path
+    good_key: Path
     good_signers: Path
     tampered_signers: Path
     signed_tag: str
@@ -197,6 +200,7 @@ def signed_tag_fixture(tmp_path_factory: pytest.TempPathFactory) -> SignedTagFix
     )
     return SignedTagFixture(
         repo=repo,
+        good_key=good_key,
         good_signers=good_signers,
         tampered_signers=tampered_signers,
         signed_tag="v1.2.3",
@@ -426,3 +430,162 @@ def test_tag_object_replay_and_direct_commit_binding(
             check=False,
             timeout=10,
         )
+
+
+def _extract_verify_signed_tag_script() -> str:
+    data = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+    for step in data["jobs"]["release"]["steps"]:
+        if isinstance(step, dict) and step.get("name") == "Verify signed tag":
+            run = step.get("run")
+            assert isinstance(run, str) and run.strip()
+            return run
+    raise AssertionError("release.yml is missing 'Verify signed tag' step")
+
+
+def test_release_workflow_verify_signed_tag_step_end_to_end(
+    signed_tag_fixture: SignedTagFixture, tmp_path: Path
+) -> None:
+    """Execute the actual 'Verify signed tag' bash script from release.yml against an attack matrix."""
+    script = _extract_verify_signed_tag_script()
+    # Clone the fixture repo into an isolated test workspace with gate/docs/release-signing/allowed_signers.
+    work_repo = tmp_path / "work"
+    home = tmp_path / "home"
+    tmp_dir = tmp_path / "tmp"
+    home.mkdir()
+    tmp_dir.mkdir()
+    base_env = isolated_git_env(home=home)
+    base_env["TMPDIR"] = str(tmp_dir)
+
+    shutil.copytree(signed_tag_fixture.repo, work_repo)
+    gate_signers = work_repo / "gate" / "docs" / "release-signing" / "allowed_signers"
+    gate_signers.parent.mkdir(parents=True)
+    good_text = signed_tag_fixture.good_signers.read_text(encoding="utf-8")
+    tampered_text = signed_tag_fixture.tampered_signers.read_text(encoding="utf-8")
+    gate_signers.write_text(good_text, encoding="utf-8")
+
+    git_identity = [
+        *ISOLATED_GIT_CONFIG_ARGS,
+        "-c",
+        "user.name=Release Test",
+        "-c",
+        "user.email=release@snaplyze.me",
+    ]
+    # Lightweight tag targeting HEAD.
+    subprocess.run(
+        ["git", "-C", str(work_repo), *ISOLATED_GIT_CONFIG_ARGS, "tag", "v1.2.6", "HEAD"],
+        env=base_env,
+        check=True,
+        timeout=10,
+    )
+    # Validly SSH-signed nested tag targeting another tag, with "type commit" smuggled into body.
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(work_repo),
+            *git_identity,
+            "-c",
+            "gpg.format=ssh",
+            "-c",
+            f"user.signingkey={signed_tag_fixture.good_key}",
+            "tag",
+            "-s",
+            "v1.2.5",
+            "refs/tags/v1.2.3",
+            "-m",
+            "Nested tag targeting v1.2.3\n\ntype commit\n",
+        ],
+        env=base_env,
+        check=True,
+        timeout=10,
+    )
+    # Replayed signed tag OID under a different ref name.
+    tag_oid = subprocess.run(
+        ["git", "-C", str(work_repo), *ISOLATED_GIT_CONFIG_ARGS, "rev-parse", "refs/tags/v1.2.3"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stdout.strip()
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(work_repo),
+            *ISOLATED_GIT_CONFIG_ARGS,
+            "update-ref",
+            "refs/tags/v1.9.9",
+            tag_oid,
+        ],
+        env=base_env,
+        check=True,
+        timeout=10,
+    )
+
+    def run_step(
+        tag: str,
+        *,
+        allowed_signers: str = good_text,
+        gpg_public_key: str = "",
+    ) -> subprocess.CompletedProcess[str]:
+        env = {
+            **base_env,
+            "TAG": tag,
+            "ALLOWED_SIGNERS": allowed_signers,
+            "GPG_PUBLIC_KEY": gpg_public_key,
+        }
+        return subprocess.run(
+            ["bash", "-c", script],
+            cwd=work_repo,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    # 1. Legitimate signed tag passes.
+    ok = run_step("v1.2.3")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    # 2. ALLOWED_SIGNERS mismatch against gate/docs/release-signing/allowed_signers fails.
+    mismatch = run_step("v1.2.3", allowed_signers=tampered_text)
+    assert mismatch.returncode != 0
+    assert "does not match gate/docs/release-signing/allowed_signers" in mismatch.stderr
+
+    # 3. Unsigned annotated tag fails SSH verification.
+    unsigned = run_step("v1.2.4")
+    assert unsigned.returncode != 0
+    assert "SSH signature verification failed" in unsigned.stderr
+
+    # 4. Lightweight tag fails annotated-tag check.
+    lightweight = run_step("v1.2.6")
+    assert lightweight.returncode != 0
+    assert "not an annotated, signed tag" in lightweight.stderr
+
+    # 5. Validly-signed nested tag with 'type commit' in message body fails header-only type check.
+    nested = run_step("v1.2.5")
+    assert nested.returncode != 0
+    assert "targets 'tag', expected 'commit'" in nested.stderr
+
+    # 6. Replayed signed tag OID under a different ref name fails embedded tag-name binding.
+    replay = run_step("v1.9.9")
+    assert replay.returncode != 0
+    assert "does not match ref 'v1.9.9'" in replay.stderr
+
+    # 7. Zero trust variables configured fails closed.
+    no_trust = run_step("v1.2.3", allowed_signers="", gpg_public_key="")
+    assert no_trust.returncode != 0
+    assert "not configured" in no_trust.stderr
+
+    # 8. Both trust variables configured simultaneously fails closed.
+    both_trust = run_step("v1.2.3", allowed_signers=good_text, gpg_public_key="dummy-key")
+    assert both_trust.returncode != 0
+    assert "Configure only one" in both_trust.stderr
+
+    # 9. Untrusted signer (even if ALLOWED_SIGNERS and gate file both carry wrong key) fails.
+    gate_signers.write_text(tampered_text, encoding="utf-8")
+    wrong_key = run_step("v1.2.3", allowed_signers=tampered_text)
+    assert wrong_key.returncode != 0
+    assert "SSH signature verification failed" in wrong_key.stderr
