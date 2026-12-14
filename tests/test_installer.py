@@ -1320,3 +1320,202 @@ def test_aud48_list_symlinks_verify_and_read_description_yaml_parity(
     bad_list_verify = run_installer(workspace, "--list", "--verify", "--ref", "v1.2.4")
     assert bad_list_verify.returncode != 0
     assert "symlink or gitlink inside verified skill source" in bad_list_verify.stderr
+
+
+def test_aud59_bash_version_dry_run_backup_list_args_noncommit_tag_and_quoted_blanks(
+    workspace: SimpleNamespace, tmp_path: Path
+) -> None:
+    lib_path = workspace.repo / "install" / "lib.sh"
+
+    # 1. Bash 4.4+ guard rejects 3.2, 4.3, and non-numeric values, accepts 4.4 and 5.2,
+    #    runs at entry of skills_hub_install_main (before --help), and is documented in --help & README.
+    for bad_ver in ("3 2", "4 3", "5 x", "foo bar"):
+        res = subprocess.run(
+            [
+                "bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                f'source "{lib_path}" && check_bash_version {bad_ver}',
+            ],
+            env=workspace.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert res.returncode != 0, f"expected failure for Bash {bad_ver}"
+        assert "Bash 4.4" in res.stderr, res.stderr
+
+    entry_guard = subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            f'source "{lib_path}" && check_bash_version() {{ die "stubbed bash guard"; }} && skills_hub_install_main --help',
+        ],
+        env=workspace.env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert entry_guard.returncode != 0
+    assert "stubbed bash guard" in entry_guard.stderr
+
+    for good_ver in ("4 4", "5 2"):
+        res = subprocess.run(
+            [
+                "bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                f'source "{lib_path}" && check_bash_version {good_ver}',
+            ],
+            env=workspace.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert res.returncode == 0, f"expected success for Bash {good_ver}: {res.stderr}"
+
+    help_out = run_installer(workspace, "--help")
+    assert help_out.returncode == 0
+    assert "Bash 4.4+" in help_out.stdout
+    assert "Bash 4.4+" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+    # 2. --list must reject stray positional skill arguments instead of silently exiting 0.
+    bad_list = run_installer(workspace, "--list", "nonexistent-skill-xyz")
+    assert bad_list.returncode != 0
+    assert "--list does not accept" in bad_list.stderr
+
+    # 3. --dry-run --force must fail closed on symlinked or non-directory .skills-hub-backups.
+    first = run_installer(workspace, "--target", str(workspace.target), "frontend-design")
+    assert first.returncode == 0, first.stderr
+
+    outside_bk = tmp_path / "outside-backups"
+    outside_bk.mkdir()
+    backup_root = workspace.target / ".skills-hub-backups"
+    backup_root.symlink_to(outside_bk)
+    dry_sym_bk = run_installer(
+        workspace, "--dry-run", "--force", "--target", str(workspace.target), "frontend-design"
+    )
+    assert dry_sym_bk.returncode != 0, dry_sym_bk.stdout + dry_sym_bk.stderr
+    assert "symlinked backup directory" in dry_sym_bk.stderr
+
+    backup_root.unlink()
+    backup_root.write_text("not a dir\n", encoding="utf-8")
+    dry_file_bk = run_installer(
+        workspace, "--dry-run", "--force", "--target", str(workspace.target), "frontend-design"
+    )
+    assert dry_file_bk.returncode != 0, dry_file_bk.stdout + dry_file_bk.stderr
+    assert "backup path is not a directory" in dry_file_bk.stderr
+    backup_root.unlink()
+
+    # Succeeding --dry-run --force with needs_backup=1 must not create .skills-hub-backups.
+    dry_force_ok = run_installer(
+        workspace, "--dry-run", "--force", "--target", str(workspace.target), "frontend-design"
+    )
+    assert dry_force_ok.returncode == 0, dry_force_ok.stderr
+    assert not backup_root.exists()
+
+    # 4. --dry-run must also run read-only check_write_tools (reject non-GNU tar).
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    fake_tar = fake_bin / "tar"
+    fake_tar.write_text("#!/bin/sh\necho 'bsdtar 3.5'\n", encoding="utf-8")
+    fake_tar.chmod(0o755)
+    bad_tar_env = workspace.env.copy()
+    bad_tar_env["PATH"] = f"{fake_bin}:{bad_tar_env.get('PATH', '/usr/bin:/bin')}"
+    dry_bad_tar = run_installer(
+        workspace,
+        "--dry-run",
+        "--target",
+        str(tmp_path / "fresh-target"),
+        "frontend-design",
+        env=bad_tar_env,
+    )
+    assert dry_bad_tar.returncode != 0, dry_bad_tar.stdout + dry_bad_tar.stderr
+    assert "GNU tar" in dry_bad_tar.stderr
+
+    # 5. Discovery find failure must fail closed with diagnostic instead of silently succeeding/empty.
+    fake_find_bin = tmp_path / "fake-find-bin"
+    fake_find_bin.mkdir()
+    fake_find = fake_find_bin / "find"
+    fake_find.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    fake_find.chmod(0o755)
+    bad_find_env = workspace.env.copy()
+    bad_find_env["PATH"] = f"{fake_find_bin}:{bad_find_env.get('PATH', '/usr/bin:/bin')}"
+    bad_find_res = run_installer(workspace, "--list", env=bad_find_env)
+    assert bad_find_res.returncode != 0
+    assert "failed to discover skills" in bad_find_res.stderr
+
+    # 6. --verify --ref on a non-commit (blob) tag must exit 1 with clean die diagnostic.
+    make_git_checkout(workspace, tag="v1.2.3")
+    blob_oid = run_git(
+        workspace, "rev-parse", "HEAD:skills/frontend-design/SKILL.md"
+    ).stdout.strip()
+    assert (
+        run_git(
+            workspace,
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.test",
+            "tag",
+            "-a",
+            "v1.2.9",
+            blob_oid,
+            "-m",
+            "blob tag",
+        ).returncode
+        == 0
+    )
+    non_commit = run_installer(
+        workspace, "--verify", "--ref", "v1.2.9", "--dry-run", "--target", str(tmp_path / "t2")
+    )
+    assert non_commit.returncode == 1, non_commit.stderr
+    assert (
+        non_commit.stderr.strip()
+        == "error: refusing --verify: tag v1.2.9 does not point to a commit"
+    )
+
+    # 7. read_description folds blank lines in multiline dquote and squote scalars to newlines.
+    write_skill(
+        workspace.repo,
+        "dq-blank",
+        '---\nname: dq-blank\ndescription: "first line\n\nsecond line\n\n\nthird line"\nlicense: MIT\n---\n',
+    )
+    write_skill(
+        workspace.repo,
+        "sq-blank",
+        "---\nname: sq-blank\ndescription: 'alpha\n\nbeta\n\n\ngamma'\nlicense: MIT\n---\n",
+    )
+    write_skill(
+        workspace.repo,
+        "dq-bs-blank",
+        '---\nname: dq-bs-blank\ndescription: "first \\\n\n  second"\nlicense: MIT\n---\n',
+    )
+    for skill_name, expected in (
+        ("dq-blank", "first line\nsecond line\n\nthird line"),
+        ("sq-blank", "alpha\nbeta\n\ngamma"),
+        ("dq-bs-blank", "first \nsecond"),
+    ):
+        skill_md = workspace.repo / "skills" / skill_name / "SKILL.md"
+        out = subprocess.run(
+            [
+                "bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                f'source "{lib_path}" && read_description "{skill_md}" && printf "%s" "$READ_DESCRIPTION_RESULT"',
+            ],
+            env=workspace.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        )
+        assert out.stdout == expected, f"{skill_name}: {out.stdout!r} != {expected!r}"
