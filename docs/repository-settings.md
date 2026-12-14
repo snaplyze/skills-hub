@@ -1,6 +1,6 @@
 # Repository settings evidence
 
-Verified 2026-11-28 from the GitHub API and repository files. Recheck after any
+Verified 2026-12-14 from the GitHub API and repository files. Recheck after any
 settings change; this file records the state, not a claim that a setting cannot
 regress.
 
