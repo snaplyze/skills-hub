@@ -78,7 +78,7 @@ Expected: FAIL for the right reason
 - [ ] Step 4: Run the test
 Run: `<focused command>`
 Expected: PASS
-- [ ] Step 5: Commit
+- [ ] Step 5: Commit (parent/coordinator-owned; subagents leave edits uncommitted unless explicitly authorized for local-only commits on an isolated branch)
 Run: `git add <paths> && git commit -m "<message>"`
 
 ### T2 — ...

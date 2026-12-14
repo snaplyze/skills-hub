@@ -508,3 +508,52 @@ def test_aud51_skills_paths_tokens_guardrails_and_portability() -> None:
     assert "owner/session" in auto_text
     assert "deferred items" in auto_text
     assert "workspace mode (`inherit` | `share` | `branch`)" in auto_text
+
+
+def test_aud55_cross_skill_workflow_contracts() -> None:
+    auto = skill_text("autonomous-execution")
+    review = skill_text("code-review")
+    plan = skill_text("implementation-planning")
+    orch = skill_text("orchestration")
+    delivery = skill_text("delivery")
+
+    # 1. No unilateral 'parked' bypass for unresolved P0/P1 findings in review gate.
+    review_gate = auto.split("## Review gate", 1)[1].split("## Subagents and parallelism", 1)[0]
+    assert "parked" not in review_gate.casefold()
+    assert "status: blocked" in review_gate.casefold()
+    assert "disproved" in review_gate.casefold()
+
+    # 2. Explicit *.progress.md Git lifecycle aligned across execution, review, and delivery.
+    ledger_sec = auto.split("## Ledger", 1)[1].split("## The task loop", 1)[0]
+    task_loop_sec = auto.split("## The task loop", 1)[1].split("## Task briefs", 1)[0]
+    assert ".git/info/exclude" in ledger_sec
+    assert "git status --short" in ledger_sec
+    assert "git status --short" in task_loop_sec
+    assert "gitignored" in task_loop_sec.casefold()
+    review_order = review.split("## Review order", 1)[1].split("## Five axes", 1)[0]
+    assert "progress.md" in review_order and "ignored" in review_order.casefold()
+    before_pr = delivery.split("## Before the PR", 1)[1].split("## PR content", 1)[0]
+    cleanup_sec = delivery.split("## Cleanup", 1)[1].split("## Release handoff", 1)[0]
+    assert "progress.md" in before_pr
+    assert "progress.md" in cleanup_sec
+
+    # 3. Parent-owned commit vs isolated-workspace subagent landing reconciled.
+    step5 = plan.split("Step 5: Commit", 1)[1].split("### T2", 1)[0]
+    assert "parent" in step5.casefold()
+    assert "local-only" in step5.casefold()
+    task_briefs = auto.split("## Task briefs", 1)[1].split("## Rulings and recovery", 1)[0]
+    assert "step 5" in task_briefs.casefold()
+    assert "local-only" in task_briefs.casefold()
+    orch_brief = orch.split("## Brief template", 1)[1].split("## Rules", 1)[0]
+    orch_rules = orch.split("## Rules", 1)[1].split("## Loop", 1)[0]
+    assert "no git/publication" not in orch_brief.casefold()
+    assert "isolated branch" in orch_brief.casefold()
+    assert "local-only" in orch_rules.casefold()
+
+    # 4. Delivery preserves autonomous-execution's 'Rulings made' rollup in PR & Change summary.
+    pr_content = delivery.split("## PR content", 1)[1].split("## Integration choice", 1)[0]
+    change_summary = delivery.split("## Change summary", 1)[1].split("## Cleanup", 1)[0]
+    assert "rulings made" in pr_content.casefold()
+    assert "cost if wrong" in pr_content.casefold()
+    assert "rulings made" in change_summary.casefold()
+    assert "cost if wrong" in change_summary.casefold()
