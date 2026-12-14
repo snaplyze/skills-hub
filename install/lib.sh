@@ -36,6 +36,7 @@ PENDING_TARGET=""
 TRIM_RESULT=""
 UNESCAPE_RESULT=""
 QUOTE_CLOSE_IDX=-1
+FINISH_DESC_RESULT=""
 READ_DESCRIPTION_RESULT=""
 COPY_REL_PATHS=()
 
@@ -66,6 +67,10 @@ Options:
 Target:
   ${TARGET_HELP}
 
+Requirements:
+  Bash 4.4+ and GNU coreutils/findutils/tar (realpath -m, sort -z, mv -T,
+  find -printf, GNU tar).
+
 Safety:
   The target is canonicalized with GNU realpath -m. Symlinked target roots,
   internal skill symlinks, paths inside the repository, and paths with control
@@ -85,6 +90,15 @@ info() {
 
 warn() {
 	printf 'warning: %s\n' "$*" >&2
+}
+
+check_bash_version() {
+	local major="${1:-${BASH_VERSINFO[0]:-0}}"
+	local minor="${2:-${BASH_VERSINFO[1]:-0}}"
+	if ! [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] ||
+		((10#$major < 4 || (10#$major == 4 && 10#$minor < 4))); then
+		die "Bash 4.4+ is required (found ${major}.${minor}; on macOS install via Homebrew: brew install bash)"
+	fi
 }
 
 cleanup() {
@@ -227,6 +241,31 @@ find_single_quote_close() {
 	return 1
 }
 
+_finish_desc_scalar() {
+	local scalar_state="$1"
+	local scalar_cur="$2"
+	local sq="'"
+	case "$scalar_state" in
+	block)
+		FINISH_DESC_RESULT="$scalar_cur"
+		;;
+	plain)
+		trim_trailing_ws "$scalar_cur"
+		FINISH_DESC_RESULT="$TRIM_RESULT"
+		case "$FINISH_DESC_RESULT" in
+		"~" | null | Null | NULL) FINISH_DESC_RESULT="" ;;
+		esac
+		;;
+	dquote)
+		unescape_double_quoted "$scalar_cur"
+		FINISH_DESC_RESULT="$UNESCAPE_RESULT"
+		;;
+	squote)
+		FINISH_DESC_RESULT="${scalar_cur//"$sq$sq"/$sq}"
+		;;
+	esac
+}
+
 read_description() {
 	local file="$1"
 	local in_frontmatter=0
@@ -244,32 +283,6 @@ read_description() {
 	local sq="'"
 	local key_re='^("description"|'"'"'description'"'"'|description):([[:space:]]+(.*)|[[:space:]]*)$'
 
-	_finish_desc_scalar() {
-		case "$state" in
-		block)
-			text="$cur"
-			;;
-		plain)
-			trim_trailing_ws "$cur"
-			text="$TRIM_RESULT"
-			case "$text" in
-			"~" | null | Null | NULL) text="" ;;
-			esac
-			;;
-		dquote)
-			unescape_double_quoted "$cur"
-			text="$UNESCAPE_RESULT"
-			;;
-		squote)
-			text="${cur//"$sq$sq"/$sq}"
-			;;
-		esac
-		state="none"
-		cur=""
-		block_indent=""
-		blank_count=0
-	}
-
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		line="${line%$'\r'}"
 
@@ -281,7 +294,14 @@ read_description() {
 
 		if [[ "$line" == "---" ]]; then
 			closed=1
-			_finish_desc_scalar
+			if [[ "$state" != "none" ]]; then
+				_finish_desc_scalar "$state" "$cur"
+				text="$FINISH_DESC_RESULT"
+				state="none"
+				cur=""
+				block_indent=""
+				blank_count=0
+			fi
 			break
 		fi
 
@@ -325,7 +345,12 @@ read_description() {
 				fi
 				continue
 			fi
-			_finish_desc_scalar
+			_finish_desc_scalar "$state" "$cur"
+			text="$FINISH_DESC_RESULT"
+			state="none"
+			cur=""
+			block_indent=""
+			blank_count=0
 		elif [[ "$state" == "plain" ]]; then
 			if [[ -z "${line//[[:space:]]/}" ]]; then
 				continue
@@ -337,28 +362,43 @@ read_description() {
 					if [[ -z "$cur" ]]; then
 						continue
 					fi
-					_finish_desc_scalar
+					_finish_desc_scalar "$state" "$cur"
+					text="$FINISH_DESC_RESULT"
+					state="none"
+					cur=""
+					block_indent=""
+					blank_count=0
 					continue
 				fi
 				if [[ -z "$cur" && "${content:0:1}" == '"' ]]; then
 					if find_double_quote_close "$content"; then
 						cur="${content:1:QUOTE_CLOSE_IDX-1}"
-						state="dquote"
-						_finish_desc_scalar
+						_finish_desc_scalar "dquote" "$cur"
+						text="$FINISH_DESC_RESULT"
+						state="none"
+						cur=""
+						block_indent=""
+						blank_count=0
 					else
 						cur="${content:1}"
 						state="dquote"
+						blank_count=0
 					fi
 					continue
 				fi
 				if [[ -z "$cur" && "${content:0:1}" == "$sq" ]]; then
 					if find_single_quote_close "$content"; then
 						cur="${content:1:QUOTE_CLOSE_IDX-1}"
-						state="squote"
-						_finish_desc_scalar
+						_finish_desc_scalar "squote" "$cur"
+						text="$FINISH_DESC_RESULT"
+						state="none"
+						cur=""
+						block_indent=""
+						blank_count=0
 					else
 						cur="${content:1}"
 						state="squote"
+						blank_count=0
 					fi
 					continue
 				fi
@@ -372,7 +412,12 @@ read_description() {
 						fi
 						cur+="$content"
 					fi
-					_finish_desc_scalar
+					_finish_desc_scalar "$state" "$cur"
+					text="$FINISH_DESC_RESULT"
+					state="none"
+					cur=""
+					block_indent=""
+					blank_count=0
 					continue
 				fi
 				if [[ -n "$content" ]]; then
@@ -383,49 +428,99 @@ read_description() {
 				fi
 				continue
 			fi
-			_finish_desc_scalar
+			_finish_desc_scalar "$state" "$cur"
+			text="$FINISH_DESC_RESULT"
+			state="none"
+			cur=""
+			block_indent=""
+			blank_count=0
 		elif [[ "$state" == "dquote" ]]; then
-			if [[ "$line" =~ ^[[:space:]]*(.*)$ ]]; then
-				content="${BASH_REMATCH[1]}"
-				if find_double_quote_close " $content"; then
-					chunk=""
-					if ((QUOTE_CLOSE_IDX > 1)); then
-						chunk="${content:0:QUOTE_CLOSE_IDX-1}"
-					fi
-					if ends_with_unescaped_bs "$cur"; then
-						cur="${cur%?}${chunk}"
-					elif [[ -n "$chunk" ]]; then
-						[[ -n "$cur" ]] && cur+=" "
-						cur+="$chunk"
-					fi
-					_finish_desc_scalar
-				else
-					if ends_with_unescaped_bs "$cur"; then
-						cur="${cur%?}${content}"
-					else
-						[[ -n "$cur" ]] && cur+=" "
-						cur+="$content"
-					fi
+			if [[ -z "${line//[[:space:]]/}" ]]; then
+				if ((blank_count == 0)) && ends_with_unescaped_bs "$cur"; then
+					cur="${cur%?}"
 				fi
+				blank_count=$((blank_count + 1))
 				continue
 			fi
-			_finish_desc_scalar
-		elif [[ "$state" == "squote" ]]; then
-			if [[ "$line" =~ ^[[:space:]]*(.*)$ ]]; then
-				content="${BASH_REMATCH[1]}"
-				if find_single_quote_close " $content"; then
-					if ((QUOTE_CLOSE_IDX > 1)); then
-						[[ -n "$cur" ]] && cur+=" "
-						cur+="${content:0:QUOTE_CLOSE_IDX-1}"
-					fi
-					_finish_desc_scalar
+			content="${line#"${line%%[![:space:]]*}"}"
+			if find_double_quote_close " $content"; then
+				chunk=""
+				if ((QUOTE_CLOSE_IDX > 1)); then
+					chunk="${content:0:QUOTE_CLOSE_IDX-1}"
+				fi
+				if ((blank_count > 0)); then
+					while ((blank_count > 0)); do
+						cur+=$'\n'
+						blank_count=$((blank_count - 1))
+					done
+					cur+="$chunk"
+				elif ends_with_unescaped_bs "$cur"; then
+					cur="${cur%?}${chunk}"
+				elif [[ -n "$chunk" ]]; then
+					[[ -n "$cur" ]] && cur+=" "
+					cur+="$chunk"
+				fi
+				_finish_desc_scalar "$state" "$cur"
+				text="$FINISH_DESC_RESULT"
+				state="none"
+				cur=""
+				block_indent=""
+				blank_count=0
+			else
+				if ((blank_count > 0)); then
+					while ((blank_count > 0)); do
+						cur+=$'\n'
+						blank_count=$((blank_count - 1))
+					done
+					cur+="$content"
+				elif ends_with_unescaped_bs "$cur"; then
+					cur="${cur%?}${content}"
 				else
 					[[ -n "$cur" ]] && cur+=" "
 					cur+="$content"
 				fi
+			fi
+			continue
+		elif [[ "$state" == "squote" ]]; then
+			if [[ -z "${line//[[:space:]]/}" ]]; then
+				blank_count=$((blank_count + 1))
 				continue
 			fi
-			_finish_desc_scalar
+			content="${line#"${line%%[![:space:]]*}"}"
+			if find_single_quote_close " $content"; then
+				chunk=""
+				if ((QUOTE_CLOSE_IDX > 1)); then
+					chunk="${content:0:QUOTE_CLOSE_IDX-1}"
+				fi
+				if ((blank_count > 0)); then
+					while ((blank_count > 0)); do
+						cur+=$'\n'
+						blank_count=$((blank_count - 1))
+					done
+					cur+="$chunk"
+				elif [[ -n "$chunk" ]]; then
+					[[ -n "$cur" ]] && cur+=" "
+					cur+="$chunk"
+				fi
+				_finish_desc_scalar "$state" "$cur"
+				text="$FINISH_DESC_RESULT"
+				state="none"
+				cur=""
+				block_indent=""
+				blank_count=0
+			else
+				if ((blank_count > 0)); then
+					while ((blank_count > 0)); do
+						cur+=$'\n'
+						blank_count=$((blank_count - 1))
+					done
+					cur+="$content"
+				else
+					[[ -n "$cur" ]] && cur+=" "
+					cur+="$content"
+				fi
+			fi
+			continue
 		fi
 
 		if [[ "$line" =~ $key_re ]]; then
@@ -440,34 +535,50 @@ read_description() {
 			elif [[ -z "$value" || "$value" == \#* ]]; then
 				state="plain"
 				cur=""
+				blank_count=0
 			elif [[ "${value:0:1}" == '"' ]]; then
 				if find_double_quote_close "$value"; then
 					cur="${value:1:QUOTE_CLOSE_IDX-1}"
-					state="dquote"
-					_finish_desc_scalar
+					_finish_desc_scalar "dquote" "$cur"
+					text="$FINISH_DESC_RESULT"
+					state="none"
+					cur=""
+					block_indent=""
+					blank_count=0
 				else
 					cur="${value:1}"
 					state="dquote"
+					blank_count=0
 				fi
 			elif [[ "${value:0:1}" == "$sq" ]]; then
 				if find_single_quote_close "$value"; then
 					cur="${value:1:QUOTE_CLOSE_IDX-1}"
-					state="squote"
-					_finish_desc_scalar
+					_finish_desc_scalar "squote" "$cur"
+					text="$FINISH_DESC_RESULT"
+					state="none"
+					cur=""
+					block_indent=""
+					blank_count=0
 				else
 					cur="${value:1}"
 					state="squote"
+					blank_count=0
 				fi
 			else
 				if [[ "$value" == *[[:space:]]#* ]]; then
 					value="${value%%[[:space:]]#*}"
 					trim_trailing_ws "$value"
 					cur="$TRIM_RESULT"
-					state="plain"
-					_finish_desc_scalar
+					_finish_desc_scalar "plain" "$cur"
+					text="$FINISH_DESC_RESULT"
+					state="none"
+					cur=""
+					block_indent=""
+					blank_count=0
 				else
 					cur="$value"
 					state="plain"
+					blank_count=0
 				fi
 			fi
 		fi
@@ -650,7 +761,8 @@ verify_source() {
 		git -C "$REPO_ROOT" show-ref --verify --quiet "refs/tags/$REF" ||
 			die "refusing --verify: tag not found: $REF"
 		local tagged=""
-		tagged="$(git -C "$REPO_ROOT" rev-parse --verify "refs/tags/${REF}^{commit}")"
+		tagged="$(git -C "$REPO_ROOT" rev-parse --verify "refs/tags/${REF}^{commit}" 2>/dev/null)" ||
+			die "refusing --verify: tag $REF does not point to a commit"
 		[[ "$head" == "$tagged" ]] ||
 			die "refusing --verify: HEAD ($head) is not the commit tagged $REF ($tagged)"
 		tag="$REF"
@@ -770,6 +882,7 @@ resolve_default_target() {
 }
 
 skills_hub_install_main() {
+	check_bash_version
 	: "${HARNESS_NAME:?HARNESS_NAME must be set by the installer wrapper}"
 	: "${SCRIPT_USAGE_NAME:?SCRIPT_USAGE_NAME must be set by the installer wrapper}"
 	: "${TARGET_HELP:?TARGET_HELP must be set by the installer wrapper}"
@@ -847,11 +960,19 @@ skills_hub_install_main() {
 
 	local -a AVAILABLE=()
 	local entry=""
-	while IFS= read -r -d '' entry; do
+	local discover_pid=0
+	exec 3< <(
+		set -o pipefail
+		find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -print0 | sort -z
+	)
+	discover_pid=$!
+	while IFS= read -r -d '' entry <&3; do
 		if [[ -d "$entry" && (-f "$entry/SKILL.md" || -L "$entry/SKILL.md") ]]; then
 			AVAILABLE+=("${entry##*/}")
 		fi
-	done < <(find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -print0 | sort -z)
+	done
+	exec 3<&-
+	wait "$discover_pid" || die "failed to discover skills in $SKILLS_DIR"
 
 	if ((${#AVAILABLE[@]} == 0)); then
 		die "no skills found in $SKILLS_DIR"
@@ -860,6 +981,9 @@ skills_hub_install_main() {
 	local skill=""
 	local desc_line=""
 	if ((LIST)); then
+		if ((${#REQUESTED[@]} > 0)); then
+			die "--list does not accept skill names: ${REQUESTED[*]}"
+		fi
 		if ((VERIFY)); then
 			verify_source
 			check_verified_git_trees_safe "${AVAILABLE[@]}"
@@ -1034,6 +1158,21 @@ skills_hub_install_main() {
 		fi
 	done
 
+	local backup_root=""
+	if ((needs_backup)); then
+		backup_root="$TARGET_ROOT/.skills-hub-backups"
+		if [[ -L "$backup_root" ]]; then
+			die "refusing symlinked backup directory: $backup_root"
+		fi
+		if [[ -e "$backup_root" && ! -d "$backup_root" ]]; then
+			die "backup path is not a directory: $backup_root"
+		fi
+	fi
+
+	if ((${#INSTALL_SKILLS[@]} > 0)); then
+		check_write_tools
+	fi
+
 	if ((DRY_RUN)); then
 		info ""
 		if ((conflicts > 0)); then
@@ -1050,19 +1189,7 @@ skills_hub_install_main() {
 		exit 1
 	fi
 
-	local backup_root=""
-	if ((needs_backup)); then
-		backup_root="$TARGET_ROOT/.skills-hub-backups"
-		if [[ -L "$backup_root" ]]; then
-			die "refusing symlinked backup directory: $backup_root"
-		fi
-		if [[ -e "$backup_root" && ! -d "$backup_root" ]]; then
-			die "backup path is not a directory: $backup_root"
-		fi
-	fi
-
 	if ((${#INSTALL_SKILLS[@]} > 0)); then
-		check_write_tools
 		mkdir -p -- "$TARGET_ROOT"
 		local root_now=""
 		root_now="$(canonicalize "$TARGET_ROOT")" ||
