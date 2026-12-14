@@ -557,3 +557,45 @@ def test_aud55_cross_skill_workflow_contracts() -> None:
     assert "cost if wrong" in pr_content.casefold()
     assert "rulings made" in change_summary.casefold()
     assert "cost if wrong" in change_summary.casefold()
+
+
+def test_aud56_frontend_design_wcag_and_css_contracts() -> None:
+    fd = SKILLS / "frontend-design"
+    a11y = (fd / "references" / "accessibility.md").read_text(encoding="utf-8")
+    design_sys = (fd / "references" / "design-system.md").read_text(encoding="utf-8")
+    visual = (fd / "references" / "visual-craft.md").read_text(encoding="utf-8")
+    impl = (fd / "references" / "implementation.md").read_text(encoding="utf-8")
+    tokens_css = (fd / "assets" / "tokens.css").read_text(encoding="utf-8")
+
+    # 1. WCAG 2.2 SC 2.5.7 requires a single-pointer alternative without dragging (not keyboard-only).
+    assert "single-pointer or keyboard alternative" not in a11y.casefold()
+    assert "without dragging" in a11y.casefold()
+    assert "in addition to keyboard" in a11y.casefold()
+
+    # 2. design-system.md standalone contrast command passes --tokens for all 99 checks.
+    assert (
+        "--pairs assets/token-contrast-pairs.json --tokens assets/tokens.css --check" in design_sys
+    )
+
+    # 3. Placeholder contrast wording aligned with WCAG 1.4.3 (no conditional exception).
+    assert "if it conveys information" not in design_sys.casefold()
+    assert "if informative" not in visual.casefold()
+
+    # 4. tokens.css prefers-contrast covers dark theme and .skip-link hides via clip-path.
+    contrast_media = tokens_css.split("@media (prefers-contrast: more)", 1)[1].split(
+        ".visually-hidden", 1
+    )[0]
+    assert '[data-theme="dark"]' in contrast_media
+    skip_link = tokens_css.split(".skip-link {", 1)[1].split(".skip-link:focus", 1)[0]
+    assert "inset-block-start: -100%" not in skip_link
+    assert "clip-path: inset(50%)" in skip_link
+
+    # 5. implementation.md @starting-style puts transition on base dialog and defines --color-surface.
+    starting_sec = impl.split("### `@starting-style`", 1)[1].split("### `prefers-*`", 1)[0]
+    assert (
+        "dialog {" in starting_sec and "allow-discrete" in starting_sec.split("dialog[open]", 1)[0]
+    )
+    assert "--ease-standard" not in starting_sec
+    assert "--ease-out" in starting_sec
+    tailwind_sec = impl.split("## Tailwind CSS", 1)[1].split("### Dark mode", 1)[0]
+    assert "--color-surface:" in tailwind_sec

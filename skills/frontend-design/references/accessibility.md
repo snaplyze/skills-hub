@@ -36,7 +36,7 @@ The criteria most relevant to interface design:
 | 2.5.2 Pointer Cancellation | A | Down-event does not trigger; up-event can cancel. |
 | 2.5.3 Label in Name | A | The accessible name contains the visible label text. |
 | 2.5.4 Motion Actuation | A | Device-motion actions have a UI alternative and can be disabled. |
-| 2.5.7 Dragging Movements | AA | Dragging has a single-pointer or keyboard alternative. |
+| 2.5.7 Dragging Movements | AA | Dragging has a single-pointer alternative without dragging (in addition to keyboard access under 2.1.1). |
 | 2.5.8 Target Size (Minimum) | AA | 24×24 CSS px, with documented exceptions. |
 | 3.1.1 Language of Page | A | Page language is declared. |
 | 3.2.1 On Focus | A | Focus does not trigger an unexpected change of context. |
@@ -138,7 +138,7 @@ Do not use ARIA if a native element already provides the semantics; incorrect AR
 - WCAG 2.2 AA target size: 24×24 CSS px with exceptions for inline links, essential presentation, and spacing. The practical web default is 44×44 CSS px; Apple recommends 44×44 pt and Material 48×48 dp. Do not treat a platform unit as a web conformance rule.
 - Add padding or a pseudo-element to expand the hit area without changing visual size. Keep at least 8 px between adjacent targets.
 - Trigger actions on `click`/`pointerup`, not `pointerdown`, so users can cancel by moving away. Do not require precision. Provide a visible pressed state.
-- Dragging needs buttons, menus, or keyboard controls; support touch, mouse, and keyboard; provide clear affordances and feedback.
+- Dragging needs single-pointer controls without dragging (such as buttons or menus) in addition to keyboard controls; support touch, mouse, and keyboard; provide clear affordances and feedback.
 - Hover content must also appear on focus, be dismissible with Escape, hoverable, and persistent until dismissed. Do not put essential information only in a hover tooltip.
 
 ## Media

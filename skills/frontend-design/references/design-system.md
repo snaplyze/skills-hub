@@ -137,7 +137,7 @@ Validate these pairs in both themes:
 - semantic ink on semantic background;
 - focus ring against adjacent surfaces;
 - borders and dividers against surfaces (3:1 for meaningful boundaries);
-- placeholder text if it conveys information;
+- placeholder text (treated as text under WCAG 1.4.3 — 4.5:1);
 - disabled text (recognizable, even though WCAG exempts it).
 
 Use `scripts/contrast.py` with a pair file in CI or review.
@@ -479,7 +479,7 @@ For design-to-code handoff:
 `assets/tokens.css` contains a starting point with primitive hex scales, semantic light/dark tokens, the fluid type scale, 4/8 px spacing, containers and breakpoints in comments, radii, borders, shadows, z-index, motion, and base reset/focus styles. Use it as a reference, not a drop-in theme. Replace the brand hue, neutrals, and type families with values that fit the subject. `assets/token-contrast-pairs.json` contains 64 light/dark pairs and 35 semantic combinations covering the starter semantics; run it with:
 
 ```bash
-python3 scripts/contrast.py --pairs assets/token-contrast-pairs.json --check
+python3 scripts/contrast.py --pairs assets/token-contrast-pairs.json --tokens assets/tokens.css --check
 ```
 
 Update the fixture when you change a token, and check every new pair before shipping.

@@ -389,7 +389,8 @@
   }
 
   @media (prefers-contrast: more) {
-    :root {
+    :root,
+    [data-theme="dark"] {
       --color-border: var(--color-border-strong);
     }
   }
@@ -408,9 +409,14 @@
 
   .skip-link {
     position: absolute;
-    inset-block-start: -100%;
+    inset-block-start: var(--space-4);
     inset-inline-start: var(--space-4);
     z-index: var(--z-tooltip);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
     padding: var(--space-3) var(--space-4);
     background: var(--color-surface);
     color: var(--color-text);
@@ -419,6 +425,10 @@
   }
 
   .skip-link:focus {
-    inset-block-start: var(--space-4);
+    inline-size: auto;
+    block-size: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
   }
 }

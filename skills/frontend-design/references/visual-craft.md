@@ -24,7 +24,7 @@ Tint a neutral toward the brand hue at very low chroma: warm for editorial, cool
 
 Dark mode is a separate tonal system, not an inversion: avoid pure black; lower chroma on large surfaces; desaturate bright accents; express elevation with lighter surfaces and borders, not only shadows; keep semantic colors legible; test contrast independently; design both themes together. Never rely on `filter: invert()`.
 
-Check every text/background pair and meaningful non-text boundary: normal text 4.5:1; large text (≥24 px regular or ≥18.66 px bold) 3:1; UI components, icons, focus indicators, and graphics 3:1; disabled text is exempt but should stay recognizable; placeholders are text and need contrast if informative. Use `scripts/contrast.py` for pairs and palettes, including alpha compositing.
+Check every text/background pair and meaningful non-text boundary: normal text 4.5:1; large text (≥24 px regular or ≥18.66 px bold) 3:1; UI components, icons, focus indicators, and graphics 3:1; disabled text is exempt but should stay recognizable; placeholder text is text and needs 4.5:1 contrast. Use `scripts/contrast.py` for pairs and palettes, including alpha compositing.
 
 Never use red/green alone for error/success; add an icon, label, or pattern. Use a colorblind-safe categorical palette for charts and test with a simulator. Do not encode more categories than a legend can support, and check cultural associations for the locale.
 
