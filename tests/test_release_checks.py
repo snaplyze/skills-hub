@@ -271,6 +271,20 @@ def test_newer_failed_in_progress_or_unreadable_run_fails_closed() -> None:
         )
     )
 
+    # Missing/unparseable/wrong-repo details_url on a newer github-actions run on COMMIT must
+    # fail closed instead of silently falling back to an older passing id=1 run.
+    for bad_url in (None, "", "https://github.com/other/repo/actions/runs/10/job/1"):
+        bad_url_runs = [
+            *valid_runs(),
+            run("validate", 10, conclusion="failure", details_url=bad_url),
+        ]
+        bad_url_errors = check_run_errors(
+            bad_url_runs, COMMIT, EXPECTED_WORKFLOWS, paths, repo=REPO
+        )
+        assert any("no Actions run URL" in e for e in bad_url_errors), (
+            f"details_url={bad_url!r} failed open: {bad_url_errors}"
+        )
+
     # Malformed id (None, 0, -1, True, "abc") on a candidate from the expected workflow must
     # fail closed instead of sorting behind an older passing id=1 — even if conclusion="success".
     for bad_id, conclusion in [

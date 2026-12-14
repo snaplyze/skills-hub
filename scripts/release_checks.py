@@ -128,8 +128,8 @@ def check_run_errors(
             details = run.get("details_url")
             run_id = _extract_run_id(details, repo) if isinstance(details, str) else None
             if run_id is None:
-                diagnostics.append(f"{name} has no Actions run URL")
-                continue
+                lookup_failed = f"{name} has no Actions run URL"
+                break
             path, wf_sha, has_sha = _resolve_workflow_info(run_id, workflow_path, wf_cache)
             if path is None:
                 lookup_failed = (

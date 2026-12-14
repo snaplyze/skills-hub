@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import tomllib
+from collections import deque
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,9 @@ import yaml
 from tests._helpers import (
     ISOLATED_GIT_CONFIG_ARGS,
     active_shell_commands,
+    extract_heredoc_specs,
     isolated_git_env,
+    strip_shell_comments,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,20 +61,29 @@ def _flag_value(cmd: list[str], flag: str) -> str:
 
 
 def _extract_heredoc_body(script: str, target_substring: str) -> str:
-    """Extract body of an active (non-comment) heredoc redirected to target_substring."""
+    """Extract body of a top-level active (non-comment, non-nested) heredoc writing target_substring."""
     lines = script.splitlines()
-    for index, raw_line in enumerate(lines):
-        stripped = raw_line.strip()
-        if not stripped or stripped.startswith("#"):
+    pending: deque[tuple[str, bool, bool, list[str]]] = deque()
+    for raw_line in lines:
+        if pending:
+            delim, strip_tabs, is_target, body = pending[0]
+            candidate = raw_line.lstrip("\t") if strip_tabs else raw_line
+            if candidate == delim:
+                pending.popleft()
+                if is_target:
+                    return "\n".join(body)
+            else:
+                body.append(raw_line)
             continue
-        match = re.search(r"<<\s*['\"]?([A-Za-z0-9_]+)['\"]?", stripped)
-        if match and target_substring in stripped.split("#", 1)[0]:
-            delimiter = match.group(1)
-            body_lines: list[str] = []
-            for body_line in lines[index + 1 :]:
-                if body_line.strip() == delimiter:
-                    return "\n".join(body_lines)
-                body_lines.append(body_line)
+        cleaned = strip_shell_comments(raw_line).strip()
+        if not cleaned:
+            continue
+        specs = extract_heredoc_specs(cleaned)
+        if not specs:
+            continue
+        is_match = target_substring in cleaned
+        for idx, (delim, strip_tabs) in enumerate(specs):
+            pending.append((delim, strip_tabs, is_match and idx == 0, []))
     raise AssertionError(f"missing active heredoc writing {target_substring!r}")
 
 
@@ -116,11 +127,27 @@ def _assert_secret_scan_contract(workflow_text: str) -> None:
     assert isinstance(pin_step.get("run"), str)
     toml_body = _extract_heredoc_body(pin_step["run"], "$RUNNER_TEMP/gitleaks.toml")
     parsed_toml = tomllib.loads(toml_body)
-    assert parsed_toml.get("extend", {}).get("useDefault") is True, (
-        "pinned gitleaks.toml must enable extend.useDefault = true"
+    assert parsed_toml == {"extend": {"useDefault": True}}, (
+        f"pinned gitleaks.toml must contain only extend.useDefault = true, got {parsed_toml!r}"
     )
     pin_commands = active_shell_commands(pin_step["run"])
-    assert any("$RUNNER_TEMP/gitleaks.ignore" in " ".join(cmd) for cmd in pin_commands)
+    assert len(pin_commands) == 2, (
+        f"Pin step must contain only the pinned gitleaks.toml heredoc and empty gitleaks.ignore creation: {pin_commands!r}"
+    )
+    toml_cmd, ignore_cmd = pin_commands
+    assert (
+        len(toml_cmd) >= 5
+        and toml_cmd[0] == "cat"
+        and ">" in toml_cmd
+        and toml_cmd[toml_cmd.index(">") + 1] == "$RUNNER_TEMP/gitleaks.toml"
+        and "<<" in toml_cmd
+    ), f"Pin step must write $RUNNER_TEMP/gitleaks.toml via cat heredoc: {toml_cmd!r}"
+    assert ignore_cmd in (
+        [":", ">", "$RUNNER_TEMP/gitleaks.ignore"],
+        ["true", ">", "$RUNNER_TEMP/gitleaks.ignore"],
+    ), (
+        f"Pin step must create an empty $RUNNER_TEMP/gitleaks.ignore outside heredocs: {pin_commands!r}"
+    )
 
     scan_step = steps_by_name["Scan repository history"]
     assert isinstance(scan_step.get("run"), str)
@@ -130,6 +157,7 @@ def _assert_secret_scan_contract(workflow_text: str) -> None:
         None,
     )
     assert detect_cmd is not None, "Scan repository history step must invoke gitleaks detect"
+    assert _flag_value(detect_cmd, "--source") == ".", "gitleaks detect must pass --source ."
     assert _flag_value(detect_cmd, "--config") == "$RUNNER_TEMP/gitleaks.toml"
     assert _flag_value(detect_cmd, "--gitleaks-ignore-path") == "$RUNNER_TEMP/gitleaks.ignore"
     assert "--ignore-gitleaks-allow" in detect_cmd, (
@@ -285,3 +313,104 @@ def test_secret_scan_commented_flags_and_untrusted_config_fail() -> None:
     assert no_exit_code != text
     with pytest.raises(AssertionError, match="--exit-code"):
         _assert_secret_scan_contract(no_exit_code)
+
+    # 5. Adding an [allowlist] section to pinned gitleaks.toml must fail.
+    allowlist_toml = text.replace(
+        "          useDefault = true\n",
+        '          useDefault = true\n          [allowlist]\n          paths = [".*"]\n',
+    )
+    assert allowlist_toml != text
+    with pytest.raises(AssertionError, match="extend"):
+        _assert_secret_scan_contract(allowlist_toml)
+
+    # 6. Copying a repo-controlled .gitleaksignore, appending post-creation overrides,
+    #    or sneaking an uncommented gitleaks.ignore truncation inside a heredoc body must fail.
+    copied_ignore = text.replace(
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n',
+        '          cp .gitleaksignore "$RUNNER_TEMP/gitleaks.ignore"\n',
+    )
+    assert copied_ignore != text
+    with pytest.raises(AssertionError, match="gitleaks.ignore"):
+        _assert_secret_scan_contract(copied_ignore)
+
+    post_overwrite_ignore = text.replace(
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n',
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n'
+        '          cp .gitleaksignore "$RUNNER_TEMP/gitleaks.ignore"\n',
+    )
+    assert post_overwrite_ignore != text
+    with pytest.raises(AssertionError, match="Pin step must contain only"):
+        _assert_secret_scan_contract(post_overwrite_ignore)
+
+    post_append_toml = text.replace(
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n',
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n'
+        '          cat .gitleaks.toml >> "$RUNNER_TEMP/gitleaks.toml"\n',
+    )
+    assert post_append_toml != text
+    with pytest.raises(AssertionError, match="Pin step must contain only"):
+        _assert_secret_scan_contract(post_append_toml)
+
+    heredoc_fake_ignore = text.replace(
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n',
+        "          cat > /dev/null <<'NOOP'\n"
+        '          : > "$RUNNER_TEMP/gitleaks.ignore"\n'
+        "          NOOP\n",
+    )
+    assert heredoc_fake_ignore != text
+    with pytest.raises(AssertionError, match="gitleaks.ignore"):
+        _assert_secret_scan_contract(heredoc_fake_ignore)
+
+    # 7. Narrowing --source away from '.' must fail.
+    narrowed_source = text.replace("            --source . \\\n", "            --source docs \\\n")
+    assert narrowed_source != text
+    with pytest.raises(AssertionError, match="--source"):
+        _assert_secret_scan_contract(narrowed_source)
+
+
+def test_helpers_skip_heredoc_bodies_and_strip_git_repo_env() -> None:
+    heredoc_script = (
+        "cat > out <<'EOF'\n"
+        "$RUNNER_TEMP/gitleaks.ignore\n"
+        "rm -rf /\n"
+        "EOF\n"
+        "cat <<-END\n"
+        "\t# inside tab-indented heredoc\n"
+        "\techo fake\n"
+        "\tEND\n"
+        'cat <<< "here-string"\n'
+        'echo "not <<EOF a heredoc"\n'
+        "mask=$((1 << 4))\n"
+        "echo after_shift\n"
+    )
+    cmds = active_shell_commands(heredoc_script)
+    assert cmds == [
+        ["cat", ">", "out", "<<", "EOF"],
+        ["cat", "<<", "-END"],
+        ["cat", "<<<", "here-string"],
+        ["echo", "not <<EOF a heredoc"],
+        ["mask=$", "((", "1", "<<", "4", "))"],
+        ["echo", "after_shift"],
+    ]
+
+    dirty = {
+        "PATH": "/usr/bin",
+        "GIT_DIR": "/nonexistent/.git",
+        "GIT_WORK_TREE": "/nonexistent",
+        "GIT_INDEX_FILE": "/nonexistent/index",
+        "GIT_COMMON_DIR": "/nonexistent/common",
+        "GIT_OBJECT_DIRECTORY": "/nonexistent/objects",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/nonexistent/alt",
+        "GIT_PREFIX": "subdir/",
+    }
+    clean = isolated_git_env(dirty)
+    for var in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+    ):
+        assert var not in clean, f"{var} leaked through isolated_git_env"
