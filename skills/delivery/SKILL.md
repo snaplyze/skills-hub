@@ -31,13 +31,13 @@ Use PASS, FAIL, or NOT_TESTED. A local check does not replace a required CI chec
 1. Re-read the spec and acceptance checks.
 2. Run the full required local suite on the final tree.
 3. Review the complete diff against the base, not only your last edit.
-4. Check for secrets, generated files, debug output, unrelated changes, and broken links. When scanning diffs for secrets, report file paths or `file:line` only (`--name-only`) — never echo matched secret values into terminal output or transcripts.
+4. Check for secrets, generated files, debug output, unrelated changes, transient execution ledgers (`docs/plans/*.progress.md` unless intentionally tracked), and broken links. When scanning diffs for secrets, report file paths or `file:line` only (`--name-only`) — never echo matched secret values into terminal output or transcripts.
 5. Confirm every issue/acceptance item is represented in the change.
 6. Update documentation, changelog, and plan/tracker status as required.
 
 ## PR content
 
-Include: goal, issue link, what changed, why, tests and evidence, risks, compatibility, rollback, and anything intentionally not done. Keep the PR focused. Do not mix unrelated refactors. Use the repository's template when present.
+Include: goal, issue link, what changed, why, tests and evidence, rulings made (with cost if wrong, if any), risks, compatibility, rollback, and anything intentionally not done. Keep the PR focused. Do not mix unrelated refactors. Use the repository's template when present.
 
 ## Integration choice
 
@@ -67,11 +67,11 @@ After merge, fetch the base branch, confirm the merge/squash commit, and inspect
 
 ## Change summary
 
-Report: files changed; what was intentionally not touched; commands and results; reviewed-by (or self-review); risks; NOT_TESTED items; PR and merge commit; tracker items closed. Keep it concise and evidence-based.
+Report: files changed; what was intentionally not touched; commands and results; reviewed-by (or self-review); rulings made (with cost if wrong, if any); risks; NOT_TESTED items; PR and merge commit; tracker items closed. Keep it concise and evidence-based.
 
 ## Cleanup
 
-Delete your branch after its changes are in main and no dependent branch needs it. Do not delete other people's branches or untracked work. Report the PR, merge commit, checks, and any residual.
+Delete your branch after its changes are in main and no dependent branch needs it, and remove any transient untracked execution ledger (`docs/plans/*.progress.md`) unless the repository tracks it. Do not delete other people's branches or untracked work. Report the PR, merge commit, checks, and any residual.
 
 ## Release handoff
 

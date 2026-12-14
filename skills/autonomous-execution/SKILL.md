@@ -39,6 +39,7 @@ Next: T3
 
 For a short task, a `## Ledger` section in the plan is enough. For a long task,
 use the separate `progress.md` file. Never hide it in a tool-owned directory.
+Keep `docs/plans/<plan-basename>.progress.md` ignored locally (for example in `.git/info/exclude` or an existing `.gitignore` rule) so `git status --short` stays clean before per-task `code-review`, and remove transient untracked progress logs before opening the PR; commit the progress log alongside the plan/task commit only if the repository explicitly tracks progress logs.
 
 ## The task loop
 
@@ -49,12 +50,12 @@ use the separate `progress.md` file. Never hide it in a tool-owned directory.
 5. **Make the smallest coherent change.** Do not add unrelated cleanup or speculative abstractions.
 6. **Run the narrow check, then the affected checks.** Add the full project check before declaring the task complete.
 7. **Review the diff.** Remove dead code, debug output, generated artifacts, and secrets. When scanning diffs for secrets, report file paths or `file:line` only (for example `--name-only`) and never echo matched secret values into terminal output or transcripts. Check scope.
-8. **Commit the task and append the ledger line in the same turn.** Commit only the task's files; keep the message focused.
+8. **Commit the task and append the ledger line in the same turn.** Commit only the task's files (plus the ledger only if the repository intentionally tracks it; otherwise keep the ledger gitignored so `git status --short` stays clean for review); keep the message focused.
 9. **Update the ledger.** Record status, commands, evidence, and the next task. Continue without asking permission between planned tasks.
 
 ## Task briefs
 
-A subagent gets one self-contained task brief, not the whole plan: role, goal, plan task, relevant files/interfaces, explicit write ownership bounded to the repository/worktree root (or `read-only`), workspace mode (`inherit` | `share` | `branch`), acceptance, constraints, expected output, verification command, stop condition, and any prior `Ruling:` that affects this task. Put it in the dispatch prompt or a temporary file; it is not repository state. The main session owns the plan, cross-task interfaces, user interaction, Git, publication, and final acceptance.
+A subagent gets one self-contained task brief, not the whole plan: role, goal, plan task, relevant files/interfaces, explicit write ownership bounded to the repository/worktree root (or `read-only`), workspace mode (`inherit` | `share` | `branch`), acceptance, constraints, expected output, verification command, stop condition, and any prior `Ruling:` that affects this task. Put it in the dispatch prompt or a temporary file; it is not repository state. The main session owns the plan, cross-task interfaces, user interaction, Git, publication, and final acceptance. Strip Step 5 commit instructions from `inherit`-workspace briefs so the parent commits; for `branch`/`share` isolated workspaces, either land uncommitted edits from the isolated workspace before cleanup or explicitly authorize local-only commits on the child's isolated branch (never push, merge, or touch the base branch).
 
 ## Rulings and recovery
 
@@ -80,7 +81,7 @@ After each task, if a fresh reviewer subagent is available, dispatch `code-revie
 Keep the review-fix loop bounded:
 
 1. **Triage:** P0/P1 findings block the next task. Keep P2/minor findings out of the per-task fix loop; log them under `Deferred:` in the ledger and pass that list to the final whole-branch review.
-2. **Fix rounds (max 3–5):** continue the original implementer via `send_message` first; if stalled after 2–3 rounds, launch a fresh implementer (`invoke_subagent`) with the diff and evidence. At the cap, adjudicate explicitly in the ledger (`parked` or a load-bearing `Ruling:`) rather than looping or dropping silently.
+2. **Fix rounds (max 3–5):** continue the original implementer via `send_message` first; if stalled after 2–3 rounds, launch a fresh implementer (`invoke_subagent`) with the diff and evidence. At the cap on an unresolved P0/P1 finding, stop and escalate to the user (`Status: blocked` in the ledger with diff and evidence) rather than looping, dropping silently, or bypassing the blocker. Use a load-bearing `Ruling:` only to record a disproved non-blocking false positive backed by code or test evidence.
 3. **Scoped re-review:** send the fix delta (`FIX_BASE..HEAD`) for re-review (continuing the reviewer via `send_message` or starting a fresh reviewer): verdict each prior finding `ADDRESSED` or `NOT ADDRESSED`, and flag only new breakage introduced by the fix.
 
 Before delivery, send the whole BASE..HEAD diff, plan acceptance map, deferred minor list, and final evidence to a fresh read-only reviewer subagent for a whole-branch review. Dispatch **one** batched fix pass for final-review findings (never one fixer per finding), followed by one scoped re-review.
