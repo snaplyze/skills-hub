@@ -26,7 +26,10 @@ Requirements:
   hash-locked Python and npm development tools;
 - Antigravity (`agy`) or OpenCode (only if you want to test discovery locally).
 
+On PEP 668 externally-managed Python 3.12+ systems (including Ubuntu 24.04), create and activate a virtualenv before running `make deps`:
+
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 make deps
 ```
 

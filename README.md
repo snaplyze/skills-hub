@@ -321,9 +321,10 @@ It supports hex, `rgb()`, `hsl()`, alpha compositing, text/large-text/UI thresho
 
 Prerequisites: Python 3.12+, Bash, and Node.js 22+ for the pinned Markdown and CSS tools. Antigravity (`agy`) or OpenCode is only needed to test installation and discovery locally.
 
-One command installs the hash-locked development tools and runs the full local suite:
+Create a virtualenv (required on PEP 668 externally-managed Python 3.12+ systems), install the hash-locked development tools, and run the full local suite:
 
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 make deps
 make check
 ```
@@ -385,6 +386,7 @@ Security features enabled:
 | [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog release history |
 | [`AGENTS.md`](AGENTS.md) | Agent-facing repository facts and guardrails (Russian) |
 | [`docs/plan.md`](docs/plan.md) | Owner-facing stage, audit, and roadmap registry (Russian) |
+| [`docs/audits/2026-12-14-mattpocock-skills-review.md`](docs/audits/2026-12-14-mattpocock-skills-review.md) | Upstream review and adoption matrix for `mattpocock/skills` (`665a2d0`, MIT) |
 
 ## Repository layout
 
@@ -407,6 +409,7 @@ skills-hub/
 ├── requirements-dev.txt             # hash-locked Python development tools
 ├── .github/                         # CI, security, issue/PR templates
 ├── docs/
+│   ├── audits/                      # upstream skill and repository audit references
 │   ├── plan.md                      # audit and stage registry
 │   ├── plans/                       # project-local task plans and ledgers
 │   ├── antigravity-orchestration.md # native Antigravity orchestration guide
@@ -419,6 +422,7 @@ skills-hub/
 │   ├── opencode.sh                  # global OpenCode installer
 │   └── lib.sh                       # shared installer core and safety guards
 ├── scripts/
+│   ├── _markdown.py                 # shared CommonMark preprocessing
 │   ├── validate.py                  # repository-wide validation
 │   ├── check_workflows.py           # Actions policy checks
 │   ├── check_external_links.py      # scheduled link audit
