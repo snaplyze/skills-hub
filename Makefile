@@ -3,7 +3,9 @@ NPM ?= npm
 ifeq ($(origin RUFF), undefined)
 RUFF = $(if $(shell $(PYTHON) -m ruff --version >/dev/null 2>&1 && printf ok),$(PYTHON) -m ruff,ruff)
 endif
-SHELLCHECK ?= shellcheck
+ifeq ($(origin SHELLCHECK), undefined)
+SHELLCHECK = $(or $(shell p=$$(command -v -- "$(PYTHON)" 2>/dev/null) && d=$$(dirname -- "$$p") && [ -f "$$d/shellcheck" ] && [ -x "$$d/shellcheck" ] && printf '%s' "$$d/shellcheck"),shellcheck)
+endif
 MDLINT ?= node_modules/.bin/markdownlint-cli2
 CSSTREE ?= node_modules/.bin/csstree-validator
 DRY_RUN_ANTIGRAVITY_TARGET ?= /tmp/antigravity/skills-hub-check
@@ -42,7 +44,7 @@ test:
 	$(PYTHON) -m pytest -q
 
 shellcheck:
-	$(SHELLCHECK) -x install/antigravity.sh install/opencode.sh install/lib.sh
+	"$(SHELLCHECK)" -x install/antigravity.sh install/opencode.sh install/lib.sh
 
 install-antigravity:
 	./install/antigravity.sh

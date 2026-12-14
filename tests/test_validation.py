@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import validate
 
@@ -382,7 +383,7 @@ def test_agents_and_pull_request_template_links_are_checked(tmp_path: Path) -> N
     assert ok_errs == []
 
     template.write_text(
-        template.read_text(encoding="utf-8").replace("../CONTRIBUTING.md", "../DOES_NOT_EXIST.md"),
+        template.read_text(encoding="utf-8") + "\nSee [broken](../DOES_NOT_EXIST.md).\n",
         encoding="utf-8",
     )
     gh_errs: list[str] = []
@@ -1711,3 +1712,113 @@ def test_aud54_combination_theme_prefix_and_reserved_skill_ids(tmp_path: Path) -
         "skill name 'help' collides with a reserved built-in slash command",
         skill_id="custom-skill",
     )
+
+
+def test_aud58_makefile_shellcheck_pr_template_and_universal_lockfile(tmp_path: Path) -> None:
+    make_bin = shutil.which("make") or "make"
+
+    # 1. Makefile resolves sibling shellcheck next to PYTHON when SHELLCHECK is unset
+    #    (including space-containing paths and without PATH activation), executes cleanly,
+    #    and respects both CLI and environment SHELLCHECK overrides.
+    venv_bin = tmp_path / "my venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_python = venv_bin / "python3"
+    fake_python.symlink_to(sys.executable)
+    fake_sc = venv_bin / "shellcheck"
+    fake_sc.write_text("#!/bin/sh\necho fake-shellcheck-ok\n", encoding="utf-8")
+    fake_sc.chmod(0o755)
+
+    # Note: do NOT pass SHELLCHECK in env or CLI; PATH deliberately omits venv_bin.
+    clean_env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    real_run = subprocess.run(
+        [make_bin, f"PYTHON={fake_python}", "shellcheck"],
+        cwd=REPO_ROOT,
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert "fake-shellcheck-ok" in real_run.stdout, real_run.stdout + real_run.stderr
+
+    # Environment variable SHELLCHECK override must win (guards ifeq origin SHELLCHECK).
+    env_override = subprocess.run(
+        [make_bin, "-n", f"PYTHON={fake_python}", "shellcheck"],
+        cwd=REPO_ROOT,
+        env={**clean_env, "SHELLCHECK": "/custom/env-sc"},
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert '"/custom/env-sc" -x install/antigravity.sh' in env_override.stdout, env_override.stdout
+
+    # CLI SHELLCHECK override must also win.
+    cli_override = subprocess.run(
+        [make_bin, "-n", f"PYTHON={fake_python}", "SHELLCHECK=/custom/cli-sc", "shellcheck"],
+        cwd=REPO_ROOT,
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert '"/custom/cli-sc" -x install/antigravity.sh' in cli_override.stdout, cli_override.stdout
+
+    # Without an executable regular sibling file (missing, directory, or 0644 file),
+    # Makefile falls back cleanly to plain "shellcheck".
+    for case_name, setup in (
+        ("missing", lambda d: None),
+        ("dir", lambda d: (d / "shellcheck").mkdir()),
+        (
+            "nonexec",
+            lambda d: (
+                (d / "shellcheck").write_text("#!/bin/sh\n", encoding="utf-8"),
+                (d / "shellcheck").chmod(0o644),
+            ),
+        ),
+    ):
+        bare_bin = tmp_path / f"bare-{case_name}" / "bin"
+        bare_bin.mkdir(parents=True)
+        bare_python = bare_bin / "python3"
+        bare_python.symlink_to(sys.executable)
+        setup(bare_bin)
+        fallback = subprocess.run(
+            [make_bin, "-n", f"PYTHON={bare_python}", "shellcheck"],
+            cwd=REPO_ROOT,
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        )
+        assert fallback.stdout.strip().startswith('"shellcheck" -x install/antigravity.sh'), (
+            f"{case_name}: {fallback.stdout}"
+        )
+
+    # 2. PR template uses canonical GitHub URL instead of broken ../CONTRIBUTING.md.
+    pr_tpl = (REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+    assert "../CONTRIBUTING.md" not in pr_tpl
+    assert "https://github.com/snaplyze/skills-hub/blob/main/CONTRIBUTING.md" in pr_tpl
+
+    # 3. Universal requirements-dev.txt preserves Windows colorama marker with sha256 hashes.
+    reqs = (REPO_ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert re.search(
+        r"colorama==0\.4\.6 ; sys_platform == 'win32' \\\n\s+--hash=sha256:[0-9a-f]{64}",
+        reqs,
+    )
+
+    # 4. Issue templates capture model/context, SKILL.md line, and observed-failure criteria.
+    bug_tpl = yaml.safe_load(
+        (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+    )
+    bug_ids = {item.get("id") for item in bug_tpl["body"] if isinstance(item, dict)}
+    assert {"model_context", "skill_location"} <= bug_ids
+
+    feat_tpl = yaml.safe_load(
+        (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "feature_request.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    feat_ids = {item.get("id") for item in feat_tpl["body"] if isinstance(item, dict)}
+    assert "observed_failure" in feat_ids

@@ -29,7 +29,7 @@
 - [ ] Sources and licenses are updated where needed.
 - [ ] Documentation and changelog are updated where needed.
 - [ ] The skill description still explains what it does and when to use it.
-- [ ] I have read and followed the [contributing guide](../CONTRIBUTING.md).
+- [ ] I have read and followed the [contributing guide](https://github.com/snaplyze/skills-hub/blob/main/CONTRIBUTING.md).
 
 ## Related issue
 

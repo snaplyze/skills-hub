@@ -35,6 +35,24 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: model_context
+    attributes:
+      label: Model, reasoning effort, and context fullness
+      description: If this is a skill behavior bug, note the model, effort/thinking level, and approximate context fullness when it occurred.
+      placeholder: e.g., Gemini 3 Pro / Claude Sonnet / GPT-5, high effort, ~60% context
+    validations:
+      required: false
+
+  - type: input
+    id: skill_location
+    attributes:
+      label: Relevant SKILL.md or reference line
+      description: If a specific instruction or reference section misbehaved, link or cite the file and line.
+      placeholder: e.g., skills/systematic-debugging/SKILL.md#L30
+    validations:
+      required: false
+
   - type: textarea
     id: description
     attributes:
