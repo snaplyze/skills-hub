@@ -6,6 +6,8 @@ Usage:
     python3 contrast.py "#1b1916" "#f7f6f2"
     python3 contrast.py "#1b1916" "#f7f6f2" --label "body on canvas"
     python3 contrast.py "#2f8f7f" "#f7f6f2" --size ui
+    python3 contrast.py "#ffffff" "rgb(0 0 0 / 50%)" --backdrop "#12110f"
+    python3 contrast.py "oklch(0.22 0.02 80)" "oklch(0.97 0.01 80)" --check
     python3 contrast.py --pairs palette.json
     python3 contrast.py --pairs palette.json --tokens tokens.css --check
     python3 contrast.py --self-test
@@ -15,11 +17,13 @@ Supported color formats:
     rgb(27 25 22), rgb(27, 25, 22), rgb(10% 9% 8%)
     rgba(27, 25, 22, 0.8), rgb(27 25 22 / 80%)
     hsl(30 20% 20%), hsl(30, 20%, 20%), hsla(30 20% 20% / 0.8)
+    oklab(0.62 0.1 -0.1), oklab(62% 25% -25% / 0.8)
+    oklch(0.62 0.16 250), oklch(62% 40% 250deg / 80%)
     transparent, white, black, red, green, blue
 
 Alpha is composited over the background. If the background itself is
-translucent, it is first composited over white; document the real backdrop
-when auditing a layered surface.
+translucent, it is first composited over --backdrop (default: white; must be
+opaque). Document the real backdrop when auditing a layered surface.
 
 Exit codes:
     0  all checked pairs pass (or no --check was requested)
@@ -128,6 +132,68 @@ def parse_hsl_percent(value: str) -> float:
     return min(1.0, max(0.0, raw / 100.0))
 
 
+def parse_oklab_lightness(value: str) -> float:
+    """Parse CSS Color 4 Oklab/Oklch L (0..1 number or 0%..100% percentage)."""
+    value = value.strip()
+    raw = (
+        _parse_finite_float(value[:-1]) / 100.0
+        if value.endswith("%")
+        else _parse_finite_float(value)
+    )
+    return min(1.0, max(0.0, raw))
+
+
+def parse_oklab_axis(value: str) -> float:
+    """Parse CSS Color 4 Oklab a/b axis (number or percentage where 100% = 0.4)."""
+    value = value.strip()
+    if value.endswith("%"):
+        return _parse_finite_float(value[:-1]) / 100.0 * 0.4
+    return _parse_finite_float(value)
+
+
+def parse_oklch_chroma(value: str) -> float:
+    """Parse CSS Color 4 Oklch C chroma (>= 0; number or percentage where 100% = 0.4)."""
+    value = value.strip()
+    raw = (
+        _parse_finite_float(value[:-1]) / 100.0 * 0.4
+        if value.endswith("%")
+        else _parse_finite_float(value)
+    )
+    return max(0.0, raw)
+
+
+def _linear_to_srgb(channel: float) -> float:
+    c = min(1.0, max(0.0, channel))
+    if c <= 0.0031308:
+        return 12.92 * c
+    return 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def _oklab_to_color(lightness: float, a: float, b: float, alpha: float) -> Color:
+    """Convert CSS Color 4 Oklab (L, a, b) to clamped sRGB Color."""
+    l_ = lightness + 0.3963377774 * a + 0.2158037573 * b
+    m_ = lightness - 0.1055613458 * a - 0.0638541728 * b
+    s_ = lightness - 0.0894841775 * a - 1.2914855480 * b
+
+    l_cubed = l_ * l_ * l_
+    m_cubed = m_ * m_ * m_
+    s_cubed = s_ * s_ * s_
+
+    r_lin = +4.0767416621 * l_cubed - 3.3077115913 * m_cubed + 0.2309699292 * s_cubed
+    g_lin = -1.2684380046 * l_cubed + 2.6097574011 * m_cubed - 0.3413193965 * s_cubed
+    b_lin = -0.0041960863 * l_cubed - 0.7034186147 * m_cubed + 1.7076147010 * s_cubed
+
+    if not (math.isfinite(r_lin) and math.isfinite(g_lin) and math.isfinite(b_lin)):
+        raise ValueError(f"Oklab color ({lightness}, {a}, {b}) overflows finite sRGB range")
+
+    return Color(
+        _linear_to_srgb(r_lin) * 255.0,
+        _linear_to_srgb(g_lin) * 255.0,
+        _linear_to_srgb(b_lin) * 255.0,
+        alpha,
+    ).clamped()
+
+
 def parse_hue(value: str) -> float:
     match = HUE_RE.fullmatch(value.strip().lower())
     if not match:
@@ -227,6 +293,24 @@ def parse_function(value: str) -> Color:
         r, g, b = colorsys.hls_to_rgb(hue / 360.0, light, sat)
         return Color(r * 255.0, g * 255.0, b * 255.0, alpha).clamped()
 
+    if name == "oklab":
+        if is_comma:
+            raise ValueError(f"oklab() requires space-separated CSS Color 4 syntax: {value!r}")
+        lightness = parse_oklab_lightness(parts[0])
+        a_axis = parse_oklab_axis(parts[1])
+        b_axis = parse_oklab_axis(parts[2])
+        return _oklab_to_color(lightness, a_axis, b_axis, alpha)
+
+    if name == "oklch":
+        if is_comma:
+            raise ValueError(f"oklch() requires space-separated CSS Color 4 syntax: {value!r}")
+        lightness = parse_oklab_lightness(parts[0])
+        chroma = parse_oklch_chroma(parts[1])
+        hue_rad = math.radians(parse_hue(parts[2]))
+        a_axis = chroma * math.cos(hue_rad)
+        b_axis = chroma * math.sin(hue_rad)
+        return _oklab_to_color(lightness, a_axis, b_axis, alpha)
+
     raise ValueError(f"Unsupported color function: {name!r}")
 
 
@@ -239,9 +323,19 @@ def parse_color(value: str) -> Color:
         return Color(*NAMED_COLORS[lower])
     if lower.startswith("#"):
         return parse_hex(lower)
-    if lower.startswith(("rgb(", "rgba(", "hsl(", "hsla(")):
+    if lower.startswith(("rgb(", "rgba(", "hsl(", "hsla(", "oklab(", "oklch(")):
         return parse_function(lower)
-    raise ValueError(f"Unsupported color {value!r}; use hex, rgb(), hsl(), or a named color")
+    raise ValueError(
+        f"Unsupported color {value!r}; use hex, rgb(), hsl(), oklab(), oklch(), or a named color"
+    )
+
+
+def parse_opaque_backdrop(value: str) -> Color:
+    """Parse an opaque backdrop color; fail closed on translucent colors."""
+    color = parse_color(value).clamped()
+    if color.a < 1.0:
+        raise ValueError(f"Backdrop color must be opaque (alpha = 1.0): {value!r}")
+    return color
 
 
 def flatten(color: Color, backdrop: Color = WHITE) -> Color:
@@ -260,9 +354,9 @@ def flatten(color: Color, backdrop: Color = WHITE) -> Color:
     )
 
 
-def composite(fg: Color, bg: Color) -> tuple[Color, Color]:
+def composite(fg: Color, bg: Color, backdrop: Color = WHITE) -> tuple[Color, Color]:
     """Return the effective foreground and background after alpha compositing."""
-    effective_bg = flatten(bg, WHITE)
+    effective_bg = flatten(bg, backdrop)
     effective_fg = flatten(fg, effective_bg)
     return effective_fg, effective_bg
 
@@ -286,8 +380,8 @@ def luminance(color: Color) -> float:
     return _opaque_luminance(flatten(color))
 
 
-def contrast_ratio(fg: Color, bg: Color) -> float:
-    fg_eff, bg_eff = composite(fg, bg)
+def contrast_ratio(fg: Color, bg: Color, backdrop: Color = WHITE) -> float:
+    fg_eff, bg_eff = composite(fg, bg, backdrop=backdrop)
     l1 = _opaque_luminance(fg_eff)
     l2 = _opaque_luminance(bg_eff)
     lighter, darker = (l1, l2) if l1 >= l2 else (l2, l1)
@@ -306,9 +400,11 @@ def thresholds(size: str) -> tuple[float, float, str]:
     raise ValueError(f"Unknown size {size!r}; use normal, large, or ui")
 
 
-def check_pair(fg: Color, bg: Color, label: str, size: str = "normal") -> Result:
+def check_pair(
+    fg: Color, bg: Color, label: str, size: str = "normal", backdrop: Color = WHITE
+) -> Result:
     aa_threshold, aaa_threshold, size_label = thresholds(size)
-    ratio = contrast_ratio(fg, bg)
+    ratio = contrast_ratio(fg, bg, backdrop=backdrop)
     aa = ratio + RATIO_EPS >= aa_threshold
     aaa = (ratio + RATIO_EPS >= aaa_threshold) if not math.isnan(aaa_threshold) else False
     return Result(label, fg, bg, ratio, size, aa, aaa, aa_threshold, aaa_threshold, size_label)
@@ -584,44 +680,88 @@ def load_pairs(path: str, tokens_path: str | None = None) -> list[dict]:
                     raise ValueError(
                         f"Combination {index} ({combo['label']!r}): unresolved {theme} token {bg_token!r}"
                     )
-                items.append(
-                    {
-                        "label": combo["label"],
-                        "fg": fg_val,
-                        "bg": bg_val,
-                        "size": combo["size"],
-                    }
-                )
+                entry: dict[str, str] = {
+                    "label": combo["label"],
+                    "fg": fg_val,
+                    "bg": bg_val,
+                    "size": combo["size"],
+                }
+                if "backdrop" in combo and combo["backdrop"] is not None:
+                    if not isinstance(combo["backdrop"], str) or not combo["backdrop"].strip():
+                        raise ValueError(
+                            f"Combination {index} ({combo['label']!r}): 'backdrop' must be a non-empty string"
+                        )
+                    bd_raw = combo["backdrop"].strip()
+                    if bd_raw.startswith("--"):
+                        bd_val = resolved_tokens[theme].get(bd_raw)
+                        if bd_val is None:
+                            raise ValueError(
+                                f"Combination {index} ({combo['label']!r}): unresolved {theme} token {bd_raw!r}"
+                            )
+                        entry["backdrop"] = bd_val
+                    else:
+                        entry["backdrop"] = bd_raw
+                items.append(entry)
 
     if not items:
         raise ValueError("Pairs file contains no color pairs")
     return items
 
 
-def run_pairs(items: Iterable[dict]) -> list[Result]:
+def run_pairs(items: Iterable[dict], backdrop: Color = WHITE) -> list[Result]:
     results = []
     for item in items:
         label = str(item.get("label") or f"{item['fg']} on {item['bg']}")
         size = str(item.get("size", "normal"))
+        pair_backdrop = backdrop
+        if "backdrop" in item and item["backdrop"] is not None:
+            if not isinstance(item["backdrop"], str):
+                raise TypeError(f"Pair {label!r} 'backdrop' must be a color string")
+            pair_backdrop = parse_opaque_backdrop(item["backdrop"])
         results.append(
-            check_pair(parse_color(str(item["fg"])), parse_color(str(item["bg"])), label, size)
+            check_pair(
+                parse_color(str(item["fg"])),
+                parse_color(str(item["bg"])),
+                label,
+                size,
+                backdrop=pair_backdrop,
+            )
         )
     return results
 
 
 def self_test() -> int:
     cases = [
-        ("black on white", "#000000", "#ffffff", "normal", 21.0, True),
-        ("white on black", "#ffffff", "#000000", "normal", 21.0, True),
-        ("#767676 on white", "#767676", "#ffffff", "normal", 4.54, True),
-        ("#777777 on white", "#777777", "#ffffff", "normal", 4.47, False),
-        ("large gray on white", "#777777", "#ffffff", "large", 4.47, True),
-        ("blue on white", "#0000ff", "#ffffff", "normal", 8.59, True),
-        ("alpha black on white", "#00000080", "#ffffff", "normal", 4.00, False),
+        ("black on white", "#000000", "#ffffff", "normal", WHITE, 21.0, True),
+        ("white on black", "#ffffff", "#000000", "normal", WHITE, 21.0, True),
+        ("#767676 on white", "#767676", "#ffffff", "normal", WHITE, 4.54, True),
+        ("#777777 on white", "#777777", "#ffffff", "normal", WHITE, 4.47, False),
+        ("large gray on white", "#777777", "#ffffff", "large", WHITE, 4.47, True),
+        ("blue on white", "#0000ff", "#ffffff", "normal", WHITE, 8.59, True),
+        ("alpha black on white", "#00000080", "#ffffff", "normal", WHITE, 4.00, False),
+        (
+            "oklch ink on paper",
+            "oklch(0.22 0.02 80)",
+            "oklch(0.97 0.01 80)",
+            "normal",
+            WHITE,
+            15.88,
+            True,
+        ),
+        ("oklab black on white", "oklab(0 0 0)", "oklab(1 0 0)", "normal", WHITE, 21.0, True),
+        (
+            "white on dark translucent (dark backdrop)",
+            "#ffffff",
+            "rgb(0 0 0 / 50%)",
+            "normal",
+            parse_color("#12110f"),
+            19.96,
+            True,
+        ),
     ]
     failures = 0
-    for label, fg, bg, size, expected, should_pass in cases:
-        result = check_pair(parse_color(fg), parse_color(bg), label, size)
+    for label, fg, bg, size, backdrop, expected, should_pass in cases:
+        result = check_pair(parse_color(fg), parse_color(bg), label, size, backdrop=backdrop)
         ratio_ok = abs(result.ratio - expected) < 0.05
         pass_ok = result.aa == should_pass
         status = "ok" if ratio_ok and pass_ok else "FAIL"
@@ -648,6 +788,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         choices=["normal", "large", "ui"],
         help="Text size or non-text UI (default: normal)",
+    )
+    parser.add_argument(
+        "--backdrop",
+        metavar="COLOR",
+        default=None,
+        help="Opaque backdrop color for translucent backgrounds (default: #ffffff)",
     )
     parser.add_argument("--pairs", metavar="FILE", help="JSON file of color pairs, or - for stdin")
     parser.add_argument(
@@ -676,6 +822,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.self_test:
+        if args.backdrop is not None:
+            parser.error("Cannot combine --self-test with --backdrop")
         return self_test()
 
     if args.pairs is not None:
@@ -687,18 +835,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--tokens requires --pairs")
 
     try:
+        backdrop = parse_opaque_backdrop(args.backdrop) if args.backdrop is not None else WHITE
         if args.pairs is not None:
             if not args.pairs:
                 raise ValueError("Empty --pairs path")
             if args.tokens is not None and not args.tokens:
                 raise ValueError("Empty --tokens path")
-            results = run_pairs(load_pairs(args.pairs, tokens_path=args.tokens))
+            results = run_pairs(load_pairs(args.pairs, tokens_path=args.tokens), backdrop=backdrop)
         else:
             if not args.fg or not args.bg:
                 parser.error("Provide fg and bg, or use --pairs")
             label = args.label or f"{args.fg} on {args.bg}"
             size = args.size or "normal"
-            results = [check_pair(parse_color(args.fg), parse_color(args.bg), label, size)]
+            results = [
+                check_pair(
+                    parse_color(args.fg),
+                    parse_color(args.bg),
+                    label,
+                    size,
+                    backdrop=backdrop,
+                )
+            ]
     except (ValueError, TypeError, OSError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

@@ -1203,11 +1203,12 @@ def test_aud46_css_tokens_fail_closed_nested_var_and_no_duplicate_missing_error(
     fixture.write_text(fixture_src.read_text(encoding="utf-8"), encoding="utf-8")
     base_css = tokens_src.read_text(encoding="utf-8")
 
-    # 1. Pair-only token mutated to invalid color or oklch() must fail closed (never silently skipped).
+    # 1. Pair-only token mutated to an invalid or unsupported color function must fail closed
+    #    (never silently skipped); oklch() became supported in AUD-67, so use color-mix() here.
     for old, bad_val, needle in (
         (
             "--color-canvas: var(--neutral-50);",
-            "--color-canvas: oklch(0.95 0.01 90);",
+            "--color-canvas: color-mix(in srgb, red, blue);",
             "does not resolve to a valid color",
         ),
         (
@@ -1238,7 +1239,7 @@ def test_aud46_css_tokens_fail_closed_nested_var_and_no_duplicate_missing_error(
         ),
         (
             "--color-accent-subtle: var(--brand-50);",
-            "--color-accent-subtle: oklch(0.9 0.05 180);",
+            "--color-accent-subtle: color-mix(in srgb, white, teal);",
             "does not resolve to a valid color",
         ),
         (
