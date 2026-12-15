@@ -832,16 +832,13 @@ def test_aud50_workflow_concurrency_and_secret_scan_retries() -> None:
     install_step = next(
         s for s in secret_scan["jobs"]["gitleaks"]["steps"] if s.get("name") == "Install gitleaks"
     )
-    active_lines = [
-        line.split("#", 1)[0].strip()
-        for line in install_step["run"].splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    active_script = " ".join(active_lines)
-    assert 'tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"' in active_script
-    assert "--retry 3" in active_script
-    assert "--retry-delay 2" in active_script
-    assert "--max-time 60" in active_script
+    install_cmds = active_shell_commands(install_step["run"])
+    assert ["tarball=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"] in install_cmds
+    curl_cmd = next((cmd for cmd in install_cmds if cmd[0] == "curl"), None)
+    assert curl_cmd is not None
+    assert curl_cmd[curl_cmd.index("--retry") + 1] == "3"
+    assert curl_cmd[curl_cmd.index("--retry-delay") + 1] == "2"
+    assert curl_cmd[curl_cmd.index("--max-time") + 1] == "60"
 
 
 def test_dependabot_configures_supply_chain_cooldown() -> None:

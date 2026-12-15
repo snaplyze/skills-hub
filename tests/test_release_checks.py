@@ -414,16 +414,43 @@ def test_fallback_cancelled_and_wf_cache() -> None:
 def test_gh_workflow_info_handles_success_failure_and_timeout(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_ok(cmd: list[str], **kw: object) -> SimpleNamespace:
+        calls.append((cmd, kw))
+        return SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps({"path": ".github/workflows/ci.yml", "head_sha": COMMIT}) + "\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_ok)
+    assert release_checks.gh_workflow_info(REPO, "1") == (".github/workflows/ci.yml", COMMIT)
+    assert len(calls) == 1
+    cmd, kw = calls[0]
+    assert cmd == [
+        "gh",
+        "api",
+        f"repos/{REPO}/actions/runs/1",
+        "--jq",
+        "{path: .path, head_sha: .head_sha}",
+    ]
+    assert kw["capture_output"] is True
+    assert kw["text"] is True
+    assert kw["timeout"] == release_checks.GH_API_TIMEOUT_SECONDS
+    assert kw["check"] is False
+
+    # Whitespace-only JSON fields normalize to (None, None).
     monkeypatch.setattr(
         subprocess,
         "run",
         lambda *_a, **_kw: SimpleNamespace(
             returncode=0,
-            stdout=json.dumps({"path": ".github/workflows/ci.yml", "head_sha": COMMIT}) + "\n",
+            stdout=json.dumps({"path": "   ", "head_sha": "\t\n"}) + "\n",
             stderr="",
         ),
     )
-    assert release_checks.gh_workflow_info(REPO, "1") == (".github/workflows/ci.yml", COMMIT)
+    assert release_checks.gh_workflow_info(REPO, "1") == (None, None)
 
     monkeypatch.setattr(
         subprocess,
@@ -461,3 +488,63 @@ def test_gh_workflow_info_handles_success_failure_and_timeout(
     monkeypatch.setattr(subprocess, "run", raise_timeout)
     assert release_checks.gh_workflow_info(REPO, "1") == (None, None)
     assert "gh api failed" in capsys.readouterr().err
+
+
+def test_aud61_older_fail_newer_pass_missing_file_and_isolated_cli_smoke(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    # 1. Older failed check-run superseded by newer passing run from the same workflow passes.
+    superseded = [
+        run("validate", 1, conclusion="failure"),
+        run(
+            "validate",
+            10,
+            conclusion="success",
+            details_url=f"https://github.com/{REPO}/actions/runs/10/job/1",
+        ),
+        *valid_runs()[1:],
+    ]
+    assert (
+        check_run_errors(
+            superseded,
+            COMMIT,
+            EXPECTED_WORKFLOWS,
+            lambda rid: (".github/workflows/ci.yml", COMMIT) if rid == "10" else paths(rid),
+            repo=REPO,
+        )
+        == []
+    )
+
+    # 2. Missing --runs-file exits 1 with ::error:: (no traceback).
+    assert (
+        release_checks.main(
+            ["--runs-file", str(tmp_path / "missing.jsonl"), "--commit", COMMIT, "--repo", REPO]
+        )
+        == 1
+    )
+    assert "::error::failed to read check-runs file" in capsys.readouterr().out
+
+    # 3. Standalone python3 -I scripts/release_checks.py CLI smoke test.
+    empty_runs = tmp_path / "empty.jsonl"
+    empty_runs.write_text("", encoding="utf-8")
+    cli = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(Path(__file__).resolve().parents[1] / "scripts" / "release_checks.py"),
+            "--runs-file",
+            str(empty_runs),
+            "--commit",
+            COMMIT,
+            "--repo",
+            REPO,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert cli.returncode == 1
+    assert "::error::missing required check-run: validate" in cli.stdout
