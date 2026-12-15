@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "base": "skills/specification",
+  "budget_bytes": 32768,
+  "scope": {
+    "counted": [
+      "SKILL.md",
+      "references/**/*.md"
+    ],
+    "excluded": [
+      "LICENSE"
+    ],
+    "note": "Markdown instruction files count toward the 32 KiB reading budget. Paths are relative to base."
+  },
+  "sets": {
+    "core": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    "stakeholder-questionnaire": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/stakeholder-questionnaire.md"
+      ]
+    }
+  }
+}

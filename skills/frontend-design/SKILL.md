@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: "Design, build, and review distinctive, accessible web UI: pages, components, redesigns, design systems, type, color, responsive layouts, states, motion, UX copy, and audits. Not for backend-only work."
+description: "Use when designing, building, or reviewing distinctive, accessible web UI: pages, components, redesigns, design systems, type, color, responsive layouts, states, motion, UX copy, and audits. Not for backend-only work, non-UI code review or refactoring, or native-only mobile/desktop apps."
 license: MIT
 compatibility: agentskills
 ---

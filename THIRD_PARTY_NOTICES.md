@@ -39,7 +39,14 @@ short standard phrases may coincide. They are informed by:
   license; [`skills/skill-creator`](https://github.com/anthropics/skills/tree/main/skills/skill-creator)
   (and `skills/frontend-design`) carry per-skill Apache-2.0 `LICENSE.txt` files.
   Used for skill-authoring patterns only; verify per-skill licenses before
-  citing any other skill in that repository.
+  citing any other skill in that repository;
+- [mattpocock/skills](https://github.com/mattpocock/skills) — MIT, copyright
+  2026 Matt Pocock (reviewed commit `665a2d04a818b88e57e5f535f958794134857c25`);
+  conceptual inspiration for agent-authoring mechanics (Two Loads, context
+  pointers, disclosure and pruning heuristics), design-tree interview dynamics,
+  external stakeholder questionnaires, feedback-loop debugging, and
+  phase-boundary context routing. Synthesized in original prose only; no
+  upstream text or scripts are reproduced.
 
 The workflow skills deliberately avoid hooks, plugins, and session bootstrap;
 their ideas are expressed in new Markdown and tested as portable Agent Skills
