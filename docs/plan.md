@@ -1,14 +1,14 @@
 # План
 
-Трекер: https://github.com/snaplyze/skills-hub/issues; сверено 2026-12-14T20:21:40Z; открыта веха #12 «Аудит 2026-12-14» (3 OPEN, 10 DONE: `AUD-55` #136 PR #152 `980de91`, `AUD-56` #137 PR #153 `2000233`, `AUD-57` #138 PR #154 `08be67c`, `AUD-58` #139 PR #155 `53d389e`, `AUD-59` #140 PR #156 `6682276`, `AUD-60` #141 PR #157 `e1c253e`, `AUD-61` #142 PR #159 `fe78008`, `AUD-62` #143 PR #160 `aeb4d81`, `AUD-63` #144 PR #161 `7d7f510`, `AUD-64` #145 в PR, `AUD-65` #146–`AUD-67` #148; аудит #135 закрыт PR #149 `0fb5f6f`; решения владельца #150 закрыты PR #151 `bf75d7e`; PR Dependabot #133 `e82a6fc` и #134 `e1a1d1d` влиты в `main`); закрытые этапы 01–11: #14–#20, #27–#35, #38, #41–#48, #54, #58–#61, #63, #68–#82, #84, #99–#103, #109–#119 (вехи #1–#11 закрыты; [`v1.5.0`](https://github.com/snaplyze/skills-hub/releases/tag/v1.5.0) опубликован на `10bfb3f`, run `46111360626`, hosted `Link Audit` `46111363793` `66/66 PASS`). Реестр — этот файл; owner-facing, на русском, не загружается как инструкции агентов.
+Трекер: https://github.com/snaplyze/skills-hub/issues; сверено 2026-12-14T20:21:40Z; открыта веха #12 «Аудит 2026-12-14» (2 OPEN, 11 DONE: `AUD-55` #136 PR #152 `980de91`, `AUD-56` #137 PR #153 `2000233`, `AUD-57` #138 PR #154 `08be67c`, `AUD-58` #139 PR #155 `53d389e`, `AUD-59` #140 PR #156 `6682276`, `AUD-60` #141 PR #157 `e1c253e`, `AUD-61` #142 PR #159 `fe78008`, `AUD-62` #143 PR #160 `aeb4d81`, `AUD-63` #144 PR #161 `7d7f510`, `AUD-64` #145 PR #162 `c9df715`, `AUD-65` #146 в PR, `AUD-66` #147–`AUD-67` #148; аудит #135 закрыт PR #149 `0fb5f6f`; решения владельца #150 закрыты PR #151 `bf75d7e`; PR Dependabot #133 `e82a6fc` и #134 `e1a1d1d` влиты в `main`); закрытые этапы 01–11: #14–#20, #27–#35, #38, #41–#48, #54, #58–#61, #63, #68–#82, #84, #99–#103, #109–#119 (вехи #1–#11 закрыты; [`v1.5.0`](https://github.com/snaplyze/skills-hub/releases/tag/v1.5.0) опубликован на `10bfb3f`, run `46111360626`, hosted `Link Audit` `46111363793` `66/66 PASS`). Реестр — этот файл; owner-facing, на русском, не загружается как инструкции агентов.
 
 ## Документы и стартовый контекст
 
 | Документ | Роль | Строк / байт |
 |---|---|---|
-| `AGENTS.md` | сведения о проекте и стартовый контекст инструкций | 48 / 8 521 |
+| `AGENTS.md` | сведения о проекте и стартовый контекст инструкций | 48 / 8 555 |
 | `docs/plan.md` | единый реестр плана (обновляется на месте; не входит в бюджет 32 KiB) | — |
-| `README.md` | вход, quick start, установка (Antigravity + OpenCode), оркестрация, защиты | 463 / 28 948 |
+| `README.md` | вход, quick start, установка (Antigravity + OpenCode), оркестрация, защиты | 465 / 29 206 |
 | `docs/audits/2026-12-14-mattpocock-skills-review.md` | полное ревью и матрица адаптации `mattpocock/skills` (`665a2d0`, MIT) | 193 / 41 651 |
 | `docs/antigravity-orchestration.md` | архитектура нативной оркестрации Antigravity | 123 / 9 691 |
 | `docs/opencode-orchestration.md` | архитектура нативной оркестрации OpenCode | 83 / 5 761 |
@@ -17,11 +17,11 @@
 | `docs/release-signing/` | публичный SSH trust и ротация | 44 / 1 965 |
 | `CONTRIBUTING.md`, `GOVERNANCE.md`, `SECURITY.md`, `CHANGELOG.md` | правила, безопасность, история релизов | 606 / 28 818 |
 | `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md` | кодекс поведения и шаблон PR | 168 / 6 681 |
-| `THIRD_PARTY_NOTICES.md` | атрибуция workflow-навыков и указатель `sources.md` | 68 / 4 471 |
+| `THIRD_PARTY_NOTICES.md` | атрибуция workflow-навыков и указатель `sources.md` | 71 / 4 624 |
 | `docs/plans/2026-11-16-skill-suite-v2.md` | завершённый детальный план этапа 08 | 281 / 10 726 |
 | `docs/plans/2026-11-27-antigravity-support.md` | завершённый детальный план этапа 10 (поддержка Antigravity) | 153 / 12 046 |
 
-Стартовый контекст следующей задачи плана — `AGENTS.md` (`8 521 B`) + активная секция `docs/plan.md` (сам план не входит в бюджет загружаемых инструкций 32 KiB).
+Стартовый контекст следующей задачи плана — `AGENTS.md` (`8 555 B`) + активная секция `docs/plan.md` (сам план не входит в бюджет загружаемых инструкций 32 KiB).
 
 ## Этапы
 
@@ -40,7 +40,7 @@
 | 09 | `Аудит 2026-11-26` (#9) | closed | 0 OPEN, 15 DONE (`AUD-30` #69–`AUD-43` #82, `AUD-44` #84) |
 | 10 | `10 — Antigravity support` (#10) | closed | 0 OPEN, 5 DONE (`AGY-01` #99–`AGY-05` #103) |
 | 11 | `Аудит 2026-11-27` (#11) | closed | 0 OPEN, 10 DONE (`AUD-45` #110–`AUD-54` #119) |
-| 12 | `Аудит 2026-12-14` (#12) | open | 3 OPEN, 10 DONE (`AUD-55` #136–`AUD-64` #145 DONE; `AUD-65` #146–`AUD-67` #148 OPEN) |
+| 12 | `Аудит 2026-12-14` (#12) | open | 2 OPEN, 11 DONE (`AUD-55` #136–`AUD-65` #146 DONE; `AUD-66` #147–`AUD-67` #148 OPEN) |
 
 ## Аудит 2026-12-14
 
@@ -135,13 +135,11 @@
 
 #### Волна 4 — Одобренные новые навыки и идеи развития (`P3`, одобрено владельцем `2026-12-14`)
 
-- **`AUD-64` ([#145](https://github.com/snaplyze/skills-hub/issues/145)) · `S1` + `S7` · `идея` · `P3` · статус: `DONE` (PR в работе; SHA внести следующим PR) · deps: `AUD-62` (`DONE`)**
-  - **Решение и проверка:** Добавлен портируемый model-invoked навык `skills/domain-modeling/` (оригинальный MIT-синтез без копирования чужого текста; 100% офлайн, 0 коллизий с `RESERVED_SKILL_IDS`): `SKILL.md` (`4 845 B`), `LICENSE`, `references/glossary-format.md` (`2 713 B`, `GLOSSARY.md` + многоконтекстный `GLOSSARY-MAP.md`, жёсткий лимит анти-блоата ≤ 30–40 терминов, таблица `Naming contradictions`), `references/adr-format.md` (`2 594 B`, уважение существующих house-каталогов/шаблонов ADR до `docs/adr/`, фильтр из трёх ворот и неизменяемость принятых ADR), `assets/reading-sets.json` (`core` `4 845 B`, `glossary` `7 558 B`, `adr` `7 439 B`, `full` `10 152 B` ≤ `32 768 B`). Зарегистрирован в `README.md` (`12 portable skills`), `AGENTS.md`, `THIRD_PARTY_NOTICES.md` и `tests/test_skill_suite.py` (`WORKFLOW_SKILLS`, `TRIGGER_MATRIX`, adversarial isolation, `test_aud64_domain_modeling_skill` RED → GREEN). Проверено: `make check` (`423 passed`), суммарные описания `4 424 / 16 384 B`, `agy plugin validate --strict` `12/12 PASS`.
+- **`AUD-64` ([#145](https://github.com/snaplyze/skills-hub/issues/145)) · `S1` + `S7` · `идея` · `P3` · статус: `DONE` (PR [#162](https://github.com/snaplyze/skills-hub/pull/162), `c9df715`) · deps: `AUD-62` (`DONE`)**
+  - **Решение и проверка:** Добавлен портируемый model-invoked навык `skills/domain-modeling/` (оригинальный MIT-синтез без копирования чужого текста; 100% офлайн, 0 коллизий с `RESERVED_SKILL_IDS`): `SKILL.md` (`4 845 B`), `LICENSE`, `references/glossary-format.md` (`2 713 B`, `GLOSSARY.md` + многоконтекстный `GLOSSARY-MAP.md`, жёсткий лимит анти-блоата ≤ 30–40 терминов, таблица `Naming contradictions`), `references/adr-format.md` (`2 594 B`, уважение существующих house-каталогов/шаблонов ADR до `docs/adr/`, фильтр из трёх ворот и неизменяемость принятых ADR), `assets/reading-sets.json` (`core` `4 845 B`, `glossary` `7 558 B`, `adr` `7 439 B`, `full` `10 152 B` ≤ `32 768 B`). Зарегистрирован в `README.md` (`12 portable skills`), `AGENTS.md`, `THIRD_PARTY_NOTICES.md` и `tests/test_skill_suite.py` (`WORKFLOW_SKILLS`, `TRIGGER_MATRIX`, adversarial isolation, `test_aud64_domain_modeling_skill` RED → GREEN), в `tests/test_validation.py` хардкод `len(names) == 11` заменён на сверку с `skills/*/SKILL.md`. Проверено: `make check` (`423 passed`), суммарные описания `4 424 / 16 384 B`, `agy plugin validate --strict` `12/12 PASS`, 6/6 CI PASS.
 
-- **`AUD-65` ([#146](https://github.com/snaplyze/skills-hub/issues/146)) · `S1` + `S7` · `идея` · `P3` · уверенность: высокая · статус: `OPEN` · deps: `AUD-62` · `skills/technical-docs/**` параллельно с `AUD-64` (общие файлы хаба сериализовать) · готовность: одобрено владельцем (после `AUD-62`)**
-  - **Основание и ценность/стоимость:** `skill-authoring` явно исключает техническую/пользовательскую документацию, и в хабе нет навыка для проектирования и аудита документации. Синтез `perfect-docs` + эвристик форматирования `writing-shape` из `mattpocock/skills` (`665a2d0`, MIT) в портируемый model-invoked навык `technical-docs` (Quick starts / Learn DAG / Guides / hand-written Reference, 5 детерминированных CI-проверок доков + облегчённый режим аудита README; `SKILL.md` + `references/` + `assets/reading-sets.json` ≤ 15 KiB, 0 коллизий, 100% harness- и языко-независим).
-  - **Пути:** `skills/technical-docs/**`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `tests/test_skill_suite.py`. **Не трогать:** существующие 11 навыков, `scripts/`, `install/`, `.github/`.
-  - **Приёмка:** `make check` PASS, `agy plugin validate --strict` PASS, trigger-матрица в `tests/test_skill_suite.py`, каждый reading-set ≤ 32 KiB.
+- **`AUD-65` ([#146](https://github.com/snaplyze/skills-hub/issues/146)) · `S1` + `S7` · `идея` · `P3` · статус: `DONE` (PR в работе; SHA внести следующим PR) · deps: `AUD-62` (`DONE`)**
+  - **Решение и проверка:** Добавлен портируемый model-invoked навык `skills/technical-docs/` (оригинальный MIT-синтез `perfect-docs` + эвристик форматирования `writing-shape` без копирования чужого текста; 100% harness- и языко-независим, 0 коллизий с `RESERVED_SKILL_IDS`): `SKILL.md` (`4 462 B`, два режима — облегчённый README/repo docs audit и полная архитектура доков), `LICENSE`, 6 справочников (`references/learn-graph.md`, `references/guides.md`, `references/reference-coverage.md`, `references/examples-and-checks.md`, `references/links-and-redirects.md`, `references/prose-and-format.md`) и `assets/reading-sets.json` (общий объём `15 261 / 15 360 B` ≤ 15 KiB; все 4 набора `core` `4 462 B`, `readme-audit` `9 382 B`, `learn-and-guides` `9 306 B`, `reference-and-checks` `9 254 B` ≤ 12 KiB). Зарегистрирован в `README.md` (`13 portable skills` + Mermaid), `AGENTS.md`, `THIRD_PARTY_NOTICES.md` и `tests/test_skill_suite.py` (`WORKFLOW_SKILLS`, `TRIGGER_MATRIX`, adversarial isolation против `skill-authoring`/`domain-modeling`, `test_aud65_technical_docs_skill` RED → GREEN). Проверено: `make check` (`424 passed`), суммарные описания `4 809 / 16 384 B`, `agy plugin validate --strict` `13/13 PASS`.
 
 - **`AUD-66` ([#147](https://github.com/snaplyze/skills-hub/issues/147)) · `S1` + `S7` · `идея` · `P3` · уверенность: высокая · статус: `OPEN` · deps: `AUD-62`, `AUD-63` · готовность: одобрено владельцем (полный набор из 3 user-invoked навыков после `AUD-62`, `AUD-63`)**
   - **Основание и ценность/стоимость:** Одобрены все 3 дополнения из [`docs/audits/2026-12-14-mattpocock-skills-review.md`](audits/2026-12-14-mattpocock-skills-review.md), все 3 оформляются как **user-invoked (`disable-model-invocation: true`, 0 B постоянной нагрузки на контекст и 0 ложных срабатываний на повседневных задачах)** по модели Two Loads: (а) `architecture-review` (объединение `improve-codebase-architecture` + `codebase-design` в офлайн Markdown+Mermaid churn-аудит без CDN и без runaway-бага #449, ~10–14 KiB, без конфликта с `clean-code`/`code-review`); (б) `retro` (propose-only ретроспектива среды после сессии с привязкой к реальному трению, ~4–5 KiB); (в) `session-handoff` (перенос контекста Antigravity ↔ OpenCode с датой/SHA/редакцией секретов и безопасным путём вместо летучего `/tmp`, ~1.5 KiB). Все 3 ID свободны от коллизий с 27 `RESERVED_SKILL_IDS`.
@@ -172,12 +170,12 @@
 - **Installer:** `Bash 4.4+` (fail-closed guard) и GNU `realpath -m`/`mv -T`/`sort -z` на не-GNU/macOS платформах; внутренние симлинки и `.gitignore`d файлы при `--verify`; бэкапы и частота обновлений.
 - **Validation/tests:** secret-scan false positives.
 - **CI:** churn lockfile/actions; ширина allowlist; drift runner/toolchain; Node.js 22 EOL (`2027-04-30`); ручное отслеживание `gitleaks`; upstream Docker tag внутри `ossf/scorecard-action`.
-- **Skills/plan:** запас бюджета `new-page` 1 044 B (`31 724 / 32 768 B`); рост суммарных описаний при добавлении новых навыков (сейчас `4 424 / 16 384 B`); tokenizer vs bytes; upstream licensing (`sickn33` исключает импортированные навыки; `mattpocock/skills` и `humanlayer/skills` подтверждены как MIT).
+- **Skills/plan:** запас бюджета `new-page` 1 044 B (`31 724 / 32 768 B`); рост суммарных описаний при добавлении новых навыков (сейчас `4 809 / 16 384 B`); tokenizer vs bytes; upstream licensing (`sickn33` исключает импортированные навыки; `mattpocock/skills` и `humanlayer/skills` подтверждены как MIT).
 
 ## Гипотезы (не задачи)
 
 - Сквозное прохождение внешнего fork PR через все 4 PR-workflow + `CodeQL` gate под `all_external_contributors` — проверить разово на первом реальном внешнем fork PR (отдельный стенд не требуется).
-- Реальные LLM-токены (`o200k_base`/Gemini) vs UTF-8 bytes/4 для всех 9 наборов `frontend-design`, суммарных описаний (`4 424 B`) и со-загрузки цепочки workflow-навыков — замерить опционально локально.
+- Реальные LLM-токены (`o200k_base`/Gemini) vs UTF-8 bytes/4 для всех 9 наборов `frontend-design`, суммарных описаний (`4 809 B`) и со-загрузки цепочки workflow-навыков — замерить опционально локально.
 - Эмпирическая точность триггеров и поведенческое соблюдение навыков (`frontend-design` vs `code-review`/`clean-code`, `autonomous-execution` fix-loop) — проверять opt-in локальным 5-rep fresh-context eval-прогоном по протоколу `skill-authoring` (вне required CI).
 - Повторный `getaddrinfo` и отсутствие HTTP/TLS keep-alive / per-host кеша `HEAD 405 → GET` в `scripts/check_external_links.py`, а также работа в proxy-only среде (без `ProxyHandler`) — замерить на локальном HTTPS-стенде и при необходимости прокси.
 - Actions allowlist `verified_allowed` шире least privilege — оценить отключение и прогон всех 7 workflows.

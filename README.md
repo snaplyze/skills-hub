@@ -4,7 +4,7 @@
 
 **Portable, high-craft Agent Skills for Google Antigravity and OpenCode**
 
-Frontend design plus an 11-skill engineering workflow suite following the [Agent Skills open standard](https://agentskills.io/specification).
+Frontend design plus a 12-skill engineering workflow suite following the [Agent Skills open standard](https://agentskills.io/specification).
 
 [![Antigravity](https://img.shields.io/badge/Antigravity-ready-1a73e8)](https://antigravity.google/)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-0f766e)](https://opencode.ai/)
@@ -24,7 +24,7 @@ Frontend design plus an 11-skill engineering workflow suite following the [Agent
 
 Each skill is a self-contained directory with a `SKILL.md`, optional references, assets, and deterministic scripts. Install them globally into **Google Antigravity** (App, CLI `agy`, IDE & extensions) or **OpenCode**; keep them versioned and audited here.
 
-The repository includes **Frontend Design** plus a compact 11-skill engineering workflow suite: specification, domain modeling, planning, orchestration, execution, debugging, TDD, review, delivery, clean code, and skill authoring. Every skill uses standard Agent Skills frontmatter and unified portable Markdown — no plugins, hooks, or session bootstrap required.
+The repository includes **Frontend Design** plus a compact 12-skill engineering workflow suite: specification, domain modeling, planning, orchestration, execution, debugging, TDD, review, delivery, clean code, technical docs, and skill authoring. Every skill uses standard Agent Skills frontmatter and unified portable Markdown — no plugins, hooks, or session bootstrap required.
 
 ## Quick start
 
@@ -54,7 +54,7 @@ cd skills-hub
 
 ## Skills
 
-All 12 skills are written in unified English Markdown following the [Agent Skills open standard](https://agentskills.io/specification) (`name` matching folder ID, `compatibility: agentskills`, ≤ 32 KiB per typical reading set):
+All 13 skills are written in unified English Markdown following the [Agent Skills open standard](https://agentskills.io/specification) (`name` matching folder ID, `compatibility: agentskills`, ≤ 32 KiB per typical reading set):
 
 | Skill | Category | Purpose |
 |---|---|---|
@@ -69,6 +69,7 @@ All 12 skills are written in unified English Markdown following the [Agent Skill
 | [`code-review`](skills/code-review/SKILL.md) | Workflow | Request fresh-context read-only review and evaluate feedback with evidence |
 | [`delivery`](skills/delivery/SKILL.md) | Workflow | Verify, open a scoped PR, merge without bypass, and report evidence |
 | [`clean-code`](skills/clean-code/SKILL.md) | Workflow | Language-agnostic readability, boundaries, error handling, and refactoring |
+| [`technical-docs`](skills/technical-docs/SKILL.md) | Workflow | Design and audit user-facing docs, READMEs, learning paths, hand-written references, and doc checks |
 | [`skill-authoring`](skills/skill-authoring/SKILL.md) | Meta | Design, test, and integrate portable agent skills (Agent Skills standard) |
 
 ### `frontend-design`
@@ -88,7 +89,7 @@ It is deliberately opinionated about craft and deliberately neutral about style.
 
 ### Agent workflow suite
 
-These 11 skills cover the path from an ambiguous request and domain vocabulary to a verified merge. Each skill loads independently on demand and hands off cleanly to the next stage:
+These 12 skills cover the path from an ambiguous request and domain vocabulary to verified code and documentation delivery. Each skill loads independently on demand and hands off cleanly to the next stage:
 
 ```mermaid
 flowchart LR
@@ -97,6 +98,7 @@ flowchart LR
     P --> E["autonomous-execution"]
     E --> R["code-review"]
     R --> D["delivery"]
+    D -. docs & README .-> TD["technical-docs"]
     O["orchestration"] -. routes & isolates .-> E
     O -. dispatches fresh review .-> R
     DBG["systematic-debugging"] -. root cause .-> TDD["test-driven-development"]
@@ -431,10 +433,10 @@ skills-hub/
 │   ├── release_notes.py             # SemVer/changelog release notes
 │   └── release_checks.py            # required check-run gate
 ├── tests/                           # validator, installer, release, workflow tests
-└── skills/                          # 12 portable skills; see the Skills table
+└── skills/                          # 13 portable skills; see the Skills table
     ├── frontend-design/             # design references, assets, contrast script
     ├── orchestration/               # native subagent & workflow routing
-    └── ...                          # ten workflow skills
+    └── ...                          # eleven workflow skills
 ```
 
 ## Adding a skill

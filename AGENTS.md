@@ -1,6 +1,6 @@
 # Сведения о проекте
 
-Назначение: Skills Hub — публичный набор из 12 портируемых навыков (стандарт Agent Skills) для **Google Antigravity** (App, CLI `agy`, IDE) и **OpenCode** (`frontend-design` и 11 workflow-навыков: `orchestration`, `specification`, `domain-modeling`, `implementation-planning`, `autonomous-execution`, `systematic-debugging`, `test-driven-development`, `code-review`, `delivery`, `clean-code`, `skill-authoring`). Пользователи — авторы навыков и разработчики, подключающие их к агентам.
+Назначение: Skills Hub — публичный набор из 13 портируемых навыков (стандарт Agent Skills) для **Google Antigravity** (App, CLI `agy`, IDE) и **OpenCode** (`frontend-design` и 12 workflow-навыков: `orchestration`, `specification`, `domain-modeling`, `implementation-planning`, `autonomous-execution`, `systematic-debugging`, `test-driven-development`, `code-review`, `delivery`, `clean-code`, `technical-docs`, `skill-authoring`). Пользователи — авторы навыков и разработчики, подключающие их к агентам.
 
 ## Команды
 
@@ -35,7 +35,7 @@
 
 - `Оркестрация Antigravity (проверено, 2026-11-27, agy 1.5.18): встроенные подагенты research/browser/self, инструменты invoke_subagent/define_subagent/send_message/manage_subagents (изоляция inherit/branch/share, глубина до 10, EnableWriteTools: false отключает и запись, и shell), Dynamic Workflows (run_workflow), пользовательские оркестраторы /swarm, /boost, /teamwork (не запускать без явного вызова пользователя); глобальные skills/agents/MCP/правила — в пользовательской области (~/.gemini/config/, ~/.gemini/antigravity-cli/settings.json).`
 - `Оркестрация OpenCode (проверено, 2026-11-26): встроенные подагенты general/explore (OpenCode V2, experimental.subagent_depth=2); пользовательская область (~/.config/opencode/).`
-- `Общее: кастомных ролей/плагинов/хуков в проекте нет; проектные skills: frontend-design, orchestration, specification, domain-modeling, implementation-planning, autonomous-execution, systematic-debugging, test-driven-development, code-review, delivery, clean-code, skill-authoring.`
+- `Общее: кастомных ролей/плагинов/хуков в проекте нет; проектные skills: frontend-design, orchestration, specification, domain-modeling, implementation-planning, autonomous-execution, systematic-debugging, test-driven-development, code-review, delivery, clean-code, technical-docs, skill-authoring.`
 
 ## Доступ
 
