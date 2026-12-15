@@ -709,3 +709,130 @@ def test_aud62_core_skill_upgrades() -> None:
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "https://github.com/mattpocock/skills" in notices
     assert "665a2d0" in notices
+
+
+def test_aud63_workflow_skill_upgrades() -> None:
+    # 1. test-driven-development: anti-patterns (tautological, mock drift, horizontal slicing,
+    # DB side-channel), pre-agreed test seams, SDK-style boundary mocks, slow browser/E2E warning,
+    # rationalization counters table, and pre-existing red suite rule.
+    tdd = skill_text("test-driven-development")
+    tdd_cf = tdd.casefold()
+    for marker in (
+        "tautological",
+        "mock drift",
+        "horizontal slicing",
+        "tracer-bullet",
+        "side-channel",
+        "test seams",
+        "sdk-style",
+        "slow browser",
+        "rationalization",
+        "pre-existing",
+    ):
+        assert marker in tdd_cf, f"test-driven-development missing {marker!r}"
+
+    # 2. code-review: two-axis report, repo-standards discovery + skip linter-enforced checks,
+    # 12 Fowler smells labeled as judgement calls, fail-fast preflight, no-spec skip, convergence.
+    cr = skill_text("code-review")
+    review_order_cf = cr.split("## Review order", 1)[1].split("## Five axes", 1)[0].casefold()
+    remedies_cf = cr.split("## Structural remedies", 1)[1].split("## Change size", 1)[0].casefold()
+    receiving_cf = cr.split("## Receiving feedback", 1)[1].split("## Red flags", 1)[0].casefold()
+    for marker in (
+        "fail-fast",
+        "non-empty",
+        "untracked",
+        "coding_standards.md",
+        "linters already enforce",
+        "no spec available",
+        "two-axis",
+    ):
+        assert marker in review_order_cf, f"code-review ## Review order missing {marker!r}"
+    for marker in ("12 structural smells", "judgement calls", "shotgun surgery", "insider trading"):
+        assert marker in remedies_cf, f"code-review ## Structural remedies missing {marker!r}"
+    assert "converge" in receiving_cf
+
+    # 3. clean-code: deep modules, Deletion Test, 1-vs-2 adapter rule, 4-tier deepening +
+    # "replace, don't layer", Design It Twice, git log churn, focused entry points, structural smells.
+    cc = skill_text("clean-code")
+    cc_cf = cc.casefold()
+    for marker in (
+        "deep module",
+        "deletion test",
+        "1 adapter",
+        "2 adapters",
+        "dependency tiers",
+        "replace, don't layer",
+        "design it twice",
+        "git log",
+        "mega-barrel",
+        "data clumps",
+        "shotgun surgery",
+        "divergent change",
+        "middle man",
+    ):
+        assert marker in cc_cf, f"clean-code missing {marker!r}"
+
+    # 4. implementation-planning: prefactoring-first, Expand-Contract, base-commit falsifiability &
+    # demoability, granularity/blocking-edge quiz, context-window sizing, prove-the-rule-bites.
+    plan = skill_text("implementation-planning")
+    plan_cf = plan.casefold()
+    assert re.search(r"expand[–-]contract", plan_cf)
+    for marker in (
+        "prefactoring",
+        "base commit",
+        "**demoable** increment",
+        "granularity and blocking-edge",
+        "context window",
+        "prove the rule bites",
+    ):
+        assert marker in plan_cf, f"implementation-planning missing {marker!r}"
+
+    # 5. autonomous-execution: upfront exploration, dynamic frontier dispatch, self-sync,
+    # worktree hazards (gitignored fixtures + refs/stash), fast inner loop, date+SHA pinning,
+    # verified vs assumed, temp-dir output redirection.
+    auto = skill_text("autonomous-execution")
+    ledger_cf = auto.split("## Ledger", 1)[1].split("## The task loop", 1)[0].casefold()
+    task_loop_cf = auto.split("## The task loop", 1)[1].split("## Task briefs", 1)[0].casefold()
+    recovery_cf = auto.split("## Rulings and recovery", 1)[1].split("## Isolation", 1)[0].casefold()
+    isolation_cf = auto.split("## Isolation", 1)[1].split("## Review gate", 1)[0].casefold()
+    subagents_cf = (
+        auto.split("## Subagents and parallelism", 1)[1]
+        .split("## Stop conditions", 1)[0]
+        .casefold()
+    )
+    for marker in ("updated:", "sha:", "verified vs assumed"):
+        assert marker in ledger_cf, f"autonomous-execution ## Ledger missing {marker!r}"
+    assert "inner loop" in task_loop_cf
+    for marker in ("date and commit sha", "`verified` vs `assumed`", "temp directory"):
+        assert marker in recovery_cf, (
+            f"autonomous-execution ## Rulings and recovery missing {marker!r}"
+        )
+    for marker in ("worktree hazards", "gitignored fixtures", "refs/stash"):
+        assert marker in isolation_cf, f"autonomous-execution ## Isolation missing {marker!r}"
+    for marker in ("upfront read-only exploration", "frontier", "self-sync"):
+        assert marker in subagents_cf, (
+            f"autonomous-execution ## Subagents and parallelism missing {marker!r}"
+        )
+
+    # 6. delivery: Merge Danger (one-way vs two-way door + blast radius), Before/After Evidence tiers,
+    # optional visual PR summary, primary-source merge-conflict resolution, Friction follow-ups line.
+    deliv = skill_text("delivery")
+    deliv_cf = deliv.casefold()
+    for marker in (
+        "merge danger",
+        "one-way",
+        "two-way",
+        "blast radius",
+        "before/after",
+        "visual pr summary",
+        "primary sources",
+        "--ours",
+        "--theirs",
+        "friction / environment follow-ups",
+    ):
+        assert marker in deliv_cf, f"delivery missing {marker!r}"
+
+    # 7. THIRD_PARTY_NOTICES.md attributes humanlayer/skills (MIT).
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "https://github.com/humanlayer/skills" in notices
+    assert "[humanlayer/skills](https://github.com/humanlayer/skills) — MIT" in notices
