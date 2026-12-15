@@ -313,6 +313,7 @@ def test_cli_marks_prerelease_in_github_output(tmp_path: Path) -> None:
 """,
     )
     github_output = tmp_path / "github-output"
+    github_output.write_text("existing=1\n", encoding="utf-8")
 
     result = run_cli(
         "--tag",
@@ -325,8 +326,9 @@ def test_cli_marks_prerelease_in_github_output(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert "version=1.2.3-rc.1" in github_output.read_text(encoding="utf-8")
-    assert "prerelease=true" in github_output.read_text(encoding="utf-8")
+    assert result.stdout == ""
+    output = github_output.read_text(encoding="utf-8")
+    assert output == "existing=1\nversion=1.2.3-rc.1\nprerelease=true\n"
 
 
 def test_cli_fails_for_invalid_tag(tmp_path: Path) -> None:

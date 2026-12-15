@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import socket
+import ssl
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +24,8 @@ from scripts.check_external_links import (
     probe,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
 
 class Handler(BaseHTTPRequestHandler):
     in_flight_lock = threading.Lock()
@@ -26,14 +33,14 @@ class Handler(BaseHTTPRequestHandler):
     peak_in_flight = 0
     trickle_get_hits = 0
     count_ok_hits = 0
+    paced_barrier = threading.Barrier(2, timeout=2.0)
+    trickle_release = threading.Event()
+    trickle_wait_done = threading.Event()
+    slow_head_release = threading.Event()
 
     def do_HEAD(self) -> None:  # noqa: N802 - http.server API
-        if self.path == "/head405":
-            self.send_response(405)
-            self.end_headers()
-            return
-        if self.path == "/head501":
-            self.send_response(501)
+        if self.path in ("/head400", "/head403", "/head405", "/head429", "/head501"):
+            self.send_response(int(self.path[5:]))
             self.end_headers()
             return
         if self.path == "/redirect-trickle":
@@ -43,9 +50,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if self.path == "/slow-head":
-            time.sleep(0.35)
-            self.send_response(200)
-            self.end_headers()
+            Handler.slow_head_release.wait(timeout=2.0)
+            try:
+                self.send_response(200)
+                self.end_headers()
+            except OSError:
+                pass
             return
         if self.path in ("/bad-status", "/head-error-get-ok"):
             self.wfile.write(b"NOT_HTTP_GARBAGE\r\n\r\n")
@@ -64,14 +74,15 @@ class Handler(BaseHTTPRequestHandler):
                 Handler.in_flight += 1
                 Handler.peak_in_flight = max(Handler.peak_in_flight, Handler.in_flight)
             try:
-                time.sleep(0.08)
-                self.send_response(200)
-                self.end_headers()
-                if not head:
-                    self.wfile.write(b"ok")
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    Handler.paced_barrier.wait()
             finally:
                 with Handler.in_flight_lock:
                     Handler.in_flight -= 1
+            self.send_response(200)
+            self.end_headers()
+            if not head:
+                self.wfile.write(b"ok")
             return
 
         if self.path == "/count-ok":
@@ -81,7 +92,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if not head:
                 self.wfile.write(b"ok")
-        elif self.path in ("/ok", "/head405", "/head501", "/head-error-get-ok", "/wiki/Foo_(bar)"):
+        elif self.path in (
+            "/ok",
+            "/head400",
+            "/head403",
+            "/head405",
+            "/head429",
+            "/head501",
+            "/head-error-get-ok",
+            "/wiki/Foo_(bar)",
+        ):
             self.send_response(200)
             self.end_headers()
             if not head:
@@ -103,13 +123,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "5")
             self.end_headers()
             if not head:
-                for byte in b"hello":
-                    try:
-                        self.wfile.write(bytes([byte]))
-                        self.wfile.flush()
-                        time.sleep(0.12)
-                    except OSError:
-                        break
+                try:
+                    self.wfile.write(b"h")
+                    self.wfile.flush()
+                    # Block remaining body bytes on Event so probe() can only finish early
+                    # by closing the redirect response body immediately.
+                    Handler.trickle_release.wait(timeout=5.0)
+                    Handler.trickle_wait_done.set()
+                    self.wfile.write(b"ello")
+                    self.wfile.flush()
+                except OSError:
+                    pass
         elif self.path == "/redirect-ftp":
             self.send_response(302)
             self.send_header("Location", "ftp://example.com/archive.tar.gz")
@@ -167,21 +191,26 @@ def test_probe_ok_redirect_and_head_fallback(server: tuple[str, int]) -> None:
     base, _ = server
     assert probe(f"{base}/ok", 2, allow_local=True)[0] == "ok"
     assert probe(f"{base}/redirect", 2, allow_local=True)[0] == "ok"
-    assert probe(f"{base}/head405", 2, allow_local=True)[0] == "ok"
-    assert probe(f"{base}/head501", 2, allow_local=True)[0] == "ok"
+    for path in ("/head400", "/head403", "/head405", "/head429", "/head501"):
+        state, status, detail = probe(f"{base}{path}", 2, allow_local=True)
+        assert (state, status, detail) == ("ok", 200, "GET 200"), path
 
 
 def test_probe_redirect_does_not_hang_reading_trickle_body(server: tuple[str, int]) -> None:
     base, _ = server
     with Handler.in_flight_lock:
         Handler.trickle_get_hits = 0
-    t0 = time.monotonic()
-    state, status, detail = probe(f"{base}/redirect-trickle", 1.5, allow_local=True)
-    elapsed = time.monotonic() - t0
+    Handler.trickle_release.clear()
+    Handler.trickle_wait_done.clear()
+    try:
+        state, status, detail = probe(f"{base}/redirect-trickle", 1.5, allow_local=True)
+        # Returning before server wait completes proves the 302 body was never drained.
+        assert not Handler.trickle_wait_done.is_set()
+    finally:
+        Handler.trickle_release.set()
     assert (state, status) == ("ok", 200)
     assert detail.startswith("GET "), detail
     assert Handler.trickle_get_hits == 1
-    assert elapsed < 0.3
 
 
 def test_probe_broken_server_error_bad_status_and_blocked(server: tuple[str, int]) -> None:
@@ -216,6 +245,7 @@ def test_probe_broken_server_error_bad_status_and_blocked(server: tuple[str, int
         "http://user:pass@93.184.216.34/auth",
         "http://93.184.216.34:0/port-zero",
         "http://[::1/malformed",
+        "https://example.com/ok\r\nX-Injected: 1",
         "ftp://example.com/file.txt",
         "file:///etc/passwd",
     ],
@@ -405,31 +435,39 @@ def test_per_host_concurrency_cap_and_total_timeout(
     with Handler.in_flight_lock:
         Handler.in_flight = 0
         Handler.peak_in_flight = 0
+    Handler.paced_barrier = threading.Barrier(2, timeout=2.0)
 
     lines = [f"[p{i}]({base}/paced/{i})" for i in range(6)]
     (tmp_path / "paced.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    rc = main(
-        [
-            "--root",
-            str(tmp_path),
-            "--timeout",
-            "5",
-            "--workers",
-            "6",
-            "--max-per-host",
-            "2",
-            "--allow-local",
-        ]
-    )
+    try:
+        rc = main(
+            [
+                "--root",
+                str(tmp_path),
+                "--timeout",
+                "5",
+                "--workers",
+                "6",
+                "--max-per-host",
+                "2",
+                "--allow-local",
+            ]
+        )
+    finally:
+        Handler.paced_barrier.abort()
     assert rc == 0
-    assert 1 <= Handler.peak_in_flight <= 2
+    assert Handler.peak_in_flight == 2
 
-    t0 = time.monotonic()
-    state, status, _ = probe(f"{base}/slow-head", 0.15, allow_local=True)
-    elapsed = time.monotonic() - t0
+    Handler.slow_head_release.clear()
+    try:
+        t0 = time.monotonic()
+        state, status, _ = probe(f"{base}/slow-head", 0.15, allow_local=True)
+        elapsed = time.monotonic() - t0
+    finally:
+        Handler.slow_head_release.set()
     assert state == "failed"
     assert status is None
-    assert elapsed < 0.6
+    assert elapsed < 1.0
 
 
 def test_aud47_max_redirects_head_error_fallback_template_urls_and_cli_args(
@@ -575,3 +613,137 @@ def test_aud60_redirect_reason_fragment_dedup_nat64_and_non_utf8(
     (bad_root / "broken.md").write_bytes(b"\xff\xfe\x00")
     assert main(["--root", str(bad_root)]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_aud61_safe_https_standalone_cli_symlink_skip_and_mixed_dns(
+    tmp_path: Path, server: tuple[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. _SafeHTTPSConnection.connect() wraps validated socket with SNI, enforces deadline,
+    #    and closes sockets on TLS failure or expired deadline.
+    events: list[tuple[str, object]] = []
+
+    class DummySocket:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.closed = False
+            self.timeouts: list[float] = []
+
+        def settimeout(self, t: float) -> None:
+            self.timeouts.append(t)
+
+        def close(self) -> None:
+            self.closed = True
+            events.append(("close", self.name))
+
+    raw_sock = DummySocket("raw")
+    tls_sock = DummySocket("tls")
+    monkeypatch.setattr(cel, "_connect_validated_socket", lambda *_a, **_kw: raw_sock)
+
+    def ok_wrap(sock: object, *, server_hostname: str) -> DummySocket:
+        events.append(("wrap", server_hostname))
+        assert sock is raw_sock
+        return tls_sock
+
+    conn = cel._SafeHTTPSConnection(
+        "example.com",
+        443,
+        context=SimpleNamespace(wrap_socket=ok_wrap),  # type: ignore[arg-type]
+        allow_local=False,
+        deadline=time.monotonic() + 5.0,
+    )
+    conn.connect()
+    assert conn.sock is tls_sock
+    assert ("wrap", "example.com") in events
+    assert raw_sock.timeouts and tls_sock.timeouts and not raw_sock.closed
+
+    # Post-TLS deadline expiry closes both wrapped TLS socket and raw socket.
+    raw_sock_post = DummySocket("raw-post")
+    tls_sock_post = DummySocket("tls-post")
+    with monkeypatch.context() as mp:
+        mp.setattr(cel, "_connect_validated_socket", lambda *_a, **_kw: raw_sock_post)
+        mp.setattr(cel.time, "monotonic", iter([100.0, 106.0]).__next__)
+        conn_post = cel._SafeHTTPSConnection(
+            "example.com",
+            443,
+            context=SimpleNamespace(wrap_socket=lambda *_a, **_kw: tls_sock_post),  # type: ignore[arg-type]
+            allow_local=False,
+            deadline=105.0,
+        )
+        with pytest.raises(TimeoutError, match="deadline exceeded"):
+            conn_post.connect()
+    assert tls_sock_post.closed and raw_sock_post.closed
+
+    # TLS error closes underlying raw socket.
+    raw_sock_err = DummySocket("raw-err")
+    monkeypatch.setattr(cel, "_connect_validated_socket", lambda *_a, **_kw: raw_sock_err)
+
+    def fail_wrap(*_a: object, **_kw: object) -> None:
+        raise ssl.SSLError("handshake failed")
+
+    conn_err = cel._SafeHTTPSConnection(
+        "example.com",
+        443,
+        context=SimpleNamespace(wrap_socket=fail_wrap),  # type: ignore[arg-type]
+        allow_local=False,
+        deadline=time.monotonic() + 5.0,
+    )
+    with pytest.raises(ssl.SSLError, match="handshake failed"):
+        conn_err.connect()
+    assert raw_sock_err.closed
+
+    # Expired deadline before wrap closes raw socket and raises TimeoutError.
+    raw_sock_exp = DummySocket("raw-exp")
+    monkeypatch.setattr(cel, "_connect_validated_socket", lambda *_a, **_kw: raw_sock_exp)
+    conn_exp = cel._SafeHTTPSConnection(
+        "example.com",
+        443,
+        context=SimpleNamespace(wrap_socket=ok_wrap),  # type: ignore[arg-type]
+        allow_local=False,
+        deadline=time.monotonic() - 1.0,
+    )
+    with pytest.raises(TimeoutError, match="deadline exceeded"):
+        conn_exp.connect()
+    assert raw_sock_exp.closed
+
+    # 2. Mixed [public, loopback] DNS answer must be rejected as SSRF.
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 80)),
+        ],
+    )
+    with pytest.raises(cel.SSRFBlockedError, match="127.0.0.1"):
+        cel._resolve_and_validate("mixed.example", 80, allow_local=False)
+
+    # 3. Symlinked .md files are skipped by markdown_files().
+    outside = tmp_path / "outside.md"
+    outside.write_text("https://outside.example/leaked\n", encoding="utf-8")
+    scan_root = tmp_path / "scan"
+    scan_root.mkdir()
+    base, _ = server
+    (scan_root / "real.md").write_text(f"[ok]({base}/ok)\n", encoding="utf-8")
+    (scan_root / "linked.md").symlink_to(outside)
+    assert [p.name for p in markdown_files(scan_root)] == ["real.md"]
+    assert external_urls(scan_root) == [f"{base}/ok"]
+
+    # 4. Standalone CLI smoke test under python3 -I (isolated mode loads sibling _markdown.py).
+    cli_res = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(REPO_ROOT / "scripts" / "check_external_links.py"),
+            "--root",
+            str(scan_root),
+            "--allow-local",
+            "--timeout",
+            "2",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert cli_res.returncode == 0, cli_res.stdout + cli_res.stderr
+    assert "Checked 1 external link(s): 1 ok, 0 unverified, 0 failed" in cli_res.stdout
