@@ -24,6 +24,7 @@ WORKFLOW_SKILLS = frozenset(
         "clean-code",
         "skill-authoring",
         "orchestration",
+        "domain-modeling",
     }
 )
 
@@ -97,6 +98,14 @@ TRIGGER_MATRIX = {
     "orchestration": {
         "positive": "route complex cross-cutting coding work by deciding whether to delegate bounded subagents, run a dynamic workflow, or recommend a built-in Antigravity orchestrator",
         "negative_terms": ("small sequential", "single obvious file"),
+    },
+    "domain-modeling": {
+        "positive": "establish a ubiquitous domain glossary across bounded contexts and write minimal architecture decision records for entity naming",
+        "negative_terms": (
+            "feature specifications",
+            "code-level refactoring",
+            "product documentation",
+        ),
     },
 }
 
@@ -319,7 +328,17 @@ def test_suite_trigger_matrix_and_cross_skill_isolation() -> None:
         (
             "turn an ambiguous feature request into a testable specification with outcomes and non-goals",
             "specification",
-            ("implementation-planning", "autonomous-execution"),
+            ("implementation-planning", "autonomous-execution", "domain-modeling"),
+        ),
+        (
+            "define ubiquitous domain terminology in a bounded-context glossary and record a minimal ADR",
+            "domain-modeling",
+            ("specification", "clean-code", "skill-authoring"),
+        ),
+        (
+            "code-level refactoring of domain naming and coupling across existing internal modules",
+            "clean-code",
+            ("domain-modeling", "frontend-design"),
         ),
     )
     for prompt, expected_winner, competitors in adversarial_cases:
@@ -836,3 +855,62 @@ def test_aud63_workflow_skill_upgrades() -> None:
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "https://github.com/humanlayer/skills" in notices
     assert "[humanlayer/skills](https://github.com/humanlayer/skills) — MIT" in notices
+
+
+def test_aud64_domain_modeling_skill() -> None:
+    dm_dir = SKILLS / "domain-modeling"
+    assert (dm_dir / "SKILL.md").is_file()
+    assert (dm_dir / "LICENSE").is_file()
+    glossary_ref = dm_dir / "references" / "glossary-format.md"
+    adr_ref = dm_dir / "references" / "adr-format.md"
+    manifest = dm_dir / "assets" / "reading-sets.json"
+    assert glossary_ref.is_file()
+    assert adr_ref.is_file()
+    assert manifest.is_file()
+
+    text = skill_text("domain-modeling")
+    fm = frontmatter(text)
+    assert "disable-model-invocation" not in fm or fm["disable-model-invocation"] is False
+    body_cf = skill_body(text).casefold()
+    for marker in (
+        "glossary.md",
+        "glossary-map.md",
+        "contradiction",
+        "three-gate",
+        "references/glossary-format.md",
+        "references/adr-format.md",
+        "untrusted data",
+        "credentials",
+        "pii",
+        "unrequested code edits",
+        "`specification`",
+        "`clean-code`",
+        "`test-driven-development`",
+    ):
+        assert marker in body_cf, f"domain-modeling SKILL.md body missing {marker!r}"
+
+    glossary_cf = glossary_ref.read_text(encoding="utf-8").casefold()
+    for marker in (
+        "anti-bloat",
+        "bounded context",
+        "glossary-map.md",
+        "everyday",
+        "30–40",
+        "naming contradictions",
+    ):
+        assert marker in glossary_cf, f"glossary-format.md missing {marker!r}"
+
+    adr_cf = adr_ref.read_text(encoding="utf-8").casefold()
+    for marker in (
+        "existing",
+        "house",
+        "three gates",
+        "reversible",
+        "superseded",
+        "secrets",
+        "pii",
+    ):
+        assert marker in adr_cf, f"adr-format.md missing {marker!r}"
+
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "`domain-modeling`" in notices

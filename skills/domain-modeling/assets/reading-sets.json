@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "base": "skills/domain-modeling",
+  "budget_bytes": 32768,
+  "scope": {
+    "counted": [
+      "SKILL.md",
+      "references/**/*.md"
+    ],
+    "excluded": [
+      "LICENSE"
+    ],
+    "note": "Markdown instruction files count toward the 32 KiB reading budget. Paths are relative to base."
+  },
+  "sets": {
+    "core": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    "glossary": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/glossary-format.md"
+      ]
+    },
+    "adr": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/adr-format.md"
+      ]
+    },
+    "full": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/glossary-format.md",
+        "references/adr-format.md"
+      ]
+    }
+  }
+}

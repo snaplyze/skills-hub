@@ -1116,7 +1116,8 @@ def test_validate_repo_in_process_does_not_mutate_root_and_catches_aa_failure(
     orig_root = validate.ROOT
     names, errors = validate.validate_repo(REPO_ROOT)
     assert errors == []
-    assert len(names) == 11
+    expected_skills = sorted(path.parent.name for path in (REPO_ROOT / "skills").glob("*/SKILL.md"))
+    assert names == expected_skills
     assert orig_root == validate.ROOT
 
     # Verify merged pairs loop catches an AA failure in-process (without contrast subprocesses).
