@@ -56,7 +56,7 @@ def _markdown_docs() -> list[Path]:
 TRIGGER_MATRIX = {
     "frontend-design": {
         "positive": "design a distinctive accessible web UI landing page with responsive typography, color tokens, and motion",
-        "negative_terms": ("backend-only",),
+        "negative_terms": ("backend-only", "non-ui", "native-only"),
     },
     "specification": {
         "positive": "turn this ambiguous feature request into a testable specification with outcomes, non-goals, and acceptance criteria",
@@ -305,6 +305,21 @@ def test_suite_trigger_matrix_and_cross_skill_isolation() -> None:
             "execute an approved implementation plan with small commits and a ledger",
             "autonomous-execution",
             ("orchestration", "implementation-planning"),
+        ),
+        (
+            "refactor non-UI backend parser code for cleaner boundaries and lower coupling",
+            "clean-code",
+            ("frontend-design",),
+        ),
+        (
+            "create a portable agent skill trigger description and baseline-vs-skill evaluation",
+            "skill-authoring",
+            ("frontend-design", "specification"),
+        ),
+        (
+            "turn an ambiguous feature request into a testable specification with outcomes and non-goals",
+            "specification",
+            ("implementation-planning", "autonomous-execution"),
         ),
     )
     for prompt, expected_winner, competitors in adversarial_cases:
@@ -594,3 +609,103 @@ def test_aud56_frontend_design_wcag_and_css_contracts() -> None:
     assert "--ease-out" in starting_sec
     tailwind_sec = impl.split("## Tailwind CSS", 1)[1].split("### Dark mode", 1)[0]
     assert "--color-surface:" in tailwind_sec
+
+
+def test_aud62_core_skill_upgrades() -> None:
+    # 1. skill-authoring: Two Loads, dual reading-sets.json schema, pointers, Done when:, pruning,
+    # anti-recursion, pure-reference stopping bounds, 1-line wrapper & untrusted-input guardrails.
+    sa = skill_text("skill-authoring")
+    sa_body_cf = skill_body(sa).casefold()
+    assert '{"files":' in sa and "limit_bytes" in sa
+    for marker in (
+        "two loads",
+        "disable-model-invocation: true",
+        "programmatically call",
+        "context pointer",
+        "done when:",
+        "sprawl",
+        "founding-run",
+        "anti-recursion",
+        "stopping bounds",
+        "wrapper",
+        "untrusted",
+    ):
+        assert marker in sa_body_cf, f"skill-authoring missing {marker!r}"
+
+    # 2. specification: frontier rounds, yes-polarity recommendations, continuous facts vs decisions,
+    # test seams, path-free prose, no-interview path, fog vs out-of-scope, prototype detour,
+    # stakeholder-questionnaire reference + reading-sets.json.
+    spec = skill_text("specification")
+    spec_cf = spec.casefold()
+    spec_workflow_cf = spec.split("## Workflow", 1)[1].split("## Spec template", 1)[0].casefold()
+    assert "facts" in spec_workflow_cf and "decisions" in spec_workflow_cf
+    for marker in (
+        "frontier",
+        "`yes`-polarity",
+        "no-interview",
+        "path-free",
+        "deferred:",
+        "test seam",
+        "prototype",
+        "references/stakeholder-questionnaire.md",
+    ):
+        assert marker in spec_cf, f"specification missing {marker!r}"
+    spec_ref = SKILLS / "specification" / "references" / "stakeholder-questionnaire.md"
+    spec_manifest = SKILLS / "specification" / "assets" / "reading-sets.json"
+    assert spec_ref.is_file()
+    assert spec_manifest.is_file()
+    assert "single-recipient" in spec_ref.read_text(encoding="utf-8").casefold()
+
+    # 3. systematic-debugging: untrusted data & <REDACTED>, 10-tier feedback-loop ladder,
+    # Phase 1 red-command gate, 3-5 ranked hypotheses, Phase 3 stop predicate + handoff,
+    # [DEBUG-xxxx], flake amplification, perf-regression, missing seam.
+    dbg = skill_text("systematic-debugging")
+    dbg_cf = dbg.casefold()
+    assert "<REDACTED>" in dbg
+    assert "[DEBUG-xxxx]" in dbg
+    assert re.search(r"3[–-]5", dbg), "systematic-debugging missing 3-5 ranked hypotheses"
+    for marker in (
+        "untrusted data",
+        "hard gate",
+        "feedback-loop",
+        "3 falsified",
+        "eliminated hypotheses:",
+        "flake",
+        "profiler",
+        "missing seam",
+    ):
+        assert marker in dbg_cf, f"systematic-debugging missing {marker!r}"
+
+    # 4. orchestration: generalized untrusted-data boundary, phase-boundary context tree,
+    # HITL vs AFK rule, upfront read-only exploration notes + frontier dispatch, primary-source brief.
+    orch = skill_text("orchestration")
+    orch_cf = orch.casefold()
+    for marker in (
+        "phase boundaries",
+        "/clear",
+        "/compact",
+        "hitl",
+        "afk",
+        "frontier",
+        "primary-source",
+    ):
+        assert marker in orch_cf, f"orchestration missing {marker!r}"
+    rules_sec = orch.split("## Rules", 1)[1].split("## Loop", 1)[0].casefold()
+    assert "all subagents" in rules_sec and "untrusted data" in rules_sec
+
+    # 5. frontend-design: third-person description + anti-triggers, reduced-motion delays in CSS & motion.md.
+    fd_desc = frontmatter(skill_text("frontend-design"))["description"]
+    assert fd_desc.startswith("Use when ")
+    tokens_css = (SKILLS / "frontend-design" / "assets" / "tokens.css").read_text(encoding="utf-8")
+    motion_md = (SKILLS / "frontend-design" / "references" / "motion.md").read_text(
+        encoding="utf-8"
+    )
+    for label, text in (("tokens.css", tokens_css), ("motion.md", motion_md)):
+        rm_block = text.split("@media (prefers-reduced-motion: reduce)", 1)[1].split("}", 1)[0]
+        assert "animation-delay: 0ms !important;" in rm_block, label
+        assert "transition-delay: 0ms !important;" in rm_block, label
+
+    # 6. THIRD_PARTY_NOTICES.md attributes mattpocock/skills (MIT).
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "https://github.com/mattpocock/skills" in notices
+    assert "665a2d0" in notices
