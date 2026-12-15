@@ -49,8 +49,6 @@ def run_cli(*args: str) -> SimpleNamespace:
         "v1.2.3-alpha.1",
         "v1.2.3-0.3.7",
         "v1.2.3-x.7.z.92",
-        "v1.2.3+20130313144700",
-        "v1.2.3-beta+exp.sha.5114f85",
     ],
 )
 def test_accepts_semver_tags(tag: str) -> None:
@@ -63,9 +61,7 @@ def test_accepts_semver_tags(tag: str) -> None:
     ("tag", "prerelease"),
     [
         ("v1.2.3", False),
-        ("v1.2.3+build.5", False),
         ("v1.2.3-rc.1", True),
-        ("v1.2.3-rc.1+build.5", True),
         ("v1.2.3-0", True),
     ],
 )
@@ -88,6 +84,10 @@ def test_prerelease_detection(tag: str, prerelease: bool) -> None:
         "v1.2.3-rc..1",
         "v1.2.3+",
         "v1.2.3+foo..bar",
+        "v1.2.3+build.5",
+        "v1.2.3+20130313144700",
+        "v1.2.3-rc.1+build.5",
+        "v1.2.3-beta+exp.sha.5114f85",
         "V1.2.3",
         "v1.2.3 ",
         "v1.2.3\n",
@@ -147,7 +147,7 @@ def test_extracts_prerelease_section(tmp_path: Path) -> None:
     assert "Release candidate." in release_notes.extract_section(changelog, "1.2.3-rc.1")
 
 
-def test_extracts_build_metadata_section(tmp_path: Path) -> None:
+def test_rejects_build_metadata_in_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     changelog = make_changelog(
         tmp_path,
         """# Changelog
@@ -157,8 +157,19 @@ def test_extracts_build_metadata_section(tmp_path: Path) -> None:
 - Build-specific note.
 """,
     )
+    assert (
+        release_notes.main(["--tag", "v1.2.3+build.5", "--changelog", str(changelog), "--check"])
+        == 1
+    )
+    assert "invalid release tag" in capsys.readouterr().err
 
-    assert "Build-specific note." in release_notes.extract_section(changelog, "1.2.3+build.5")
+    # Non-UTF-8 changelog fails cleanly with exit 1 (no traceback).
+    bad_changelog = tmp_path / "BAD_CHANGELOG.md"
+    bad_changelog.write_bytes(b"\xff\xfe\x00")
+    assert (
+        release_notes.main(["--tag", "v1.2.3", "--changelog", str(bad_changelog), "--check"]) == 1
+    )
+    assert "cannot read changelog" in capsys.readouterr().err
 
 
 def test_does_not_match_a_prefix_version(tmp_path: Path) -> None:

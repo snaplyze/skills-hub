@@ -1482,6 +1482,19 @@ def test_aud59_bash_version_dry_run_backup_list_args_noncommit_tag_and_quoted_bl
         == "error: refusing --verify: tag v1.2.9 does not point to a commit"
     )
 
+    # +build metadata must be rejected to match release.yml and release_notes.py.
+    build_ref = run_installer(
+        workspace,
+        "--verify",
+        "--ref",
+        "v1.2.3+build.1",
+        "--dry-run",
+        "--target",
+        str(tmp_path / "t3"),
+    )
+    assert build_ref.returncode != 0
+    assert "invalid --ref tag" in build_ref.stderr
+
     # 7. read_description folds blank lines in multiline dquote and squote scalars to newlines.
     write_skill(
         workspace.repo,

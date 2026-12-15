@@ -159,9 +159,11 @@ def external_url_locations(root: Path) -> dict[str, list[tuple[str, int]]]:
     locations: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for path in markdown_files(resolved_root):
         rel = path.relative_to(resolved_root).as_posix()
-        _, masked = _markdown.preprocess_markdown(
-            path.read_text(encoding="utf-8"), preserve_line_numbers=True
-        )
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise OSError(f"{rel}: cannot read UTF-8 text: {error}") from error
+        _, masked = _markdown.preprocess_markdown(content, preserve_line_numbers=True)
         for line_no, line in enumerate(masked.splitlines(), 1):
             for url in _extract_urls_from_line(line):
                 entry = (rel, line_no)
@@ -174,18 +176,30 @@ def external_urls(root: Path) -> list[str]:
     return list(external_url_locations(root))
 
 
+_BLOCKED_IP_NETWORKS = (
+    ipaddress.ip_network("100.64.0.0/10"),  # CGNAT (RFC 6598)
+    ipaddress.ip_network("64:ff9b::/96"),  # NAT64 well-known prefix (RFC 6052)
+    ipaddress.ip_network("64:ff9b:1::/48"),  # NAT64 local-use prefix (RFC 8215)
+    ipaddress.ip_network("2002::/16"),  # 6to4 (RFC 3056)
+    ipaddress.ip_network("2001::/32"),  # Teredo (RFC 4380)
+    ipaddress.ip_network("::ffff:0:0/96"),  # IPv4-mapped IPv6
+    ipaddress.ip_network("::ffff:0:0:0/96"),  # IPv4-translated IPv6 (RFC 2765)
+)
+
+
 def _is_global_ip(raw_address: str) -> bool:
     ip = ipaddress.ip_address(raw_address)
-    unwrapped = getattr(ip, "ipv4_mapped", None) or ip
+    if any(ip.version == net.version and ip in net for net in _BLOCKED_IP_NETWORKS):
+        return False
     return (
-        unwrapped.is_global
-        and not unwrapped.is_private
-        and not unwrapped.is_loopback
-        and not unwrapped.is_link_local
-        and not unwrapped.is_multicast
-        and not unwrapped.is_reserved
-        and not unwrapped.is_unspecified
-        and not getattr(unwrapped, "is_site_local", False)
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+        and not getattr(ip, "is_site_local", False)
     )
 
 
@@ -487,12 +501,15 @@ def probe(url: str, timeout: float, *, allow_local: bool = False) -> tuple[str, 
         except urllib.error.HTTPError as error:
             try:
                 status = error.code
+                reason = error.reason.strip() if isinstance(error.reason, str) else ""
             finally:
                 error.close()
             if method == "HEAD" and status in (400, 403, 405, 429, 501):
                 continue
             if status in (403, 429):
                 return "unverified", status, f"{method} {status} (bot protection)"
+            if 300 <= status < 400 and reason:
+                return "failed", status, f"{method} {status} ({reason})"
             return "failed", status, f"{method} {status}"
         except (
             urllib.error.URLError,
@@ -533,12 +550,22 @@ def check_urls(
     max_per_host: int = DEFAULT_MAX_PER_HOST,
     allow_local: bool = False,
 ) -> dict[str, tuple[str, int | None, str]]:
-    """Probe URLs concurrently with a per-host concurrency cap."""
+    """Probe URLs concurrently with per-host cap and fragment deduplication."""
     if not urls:
         return {}
     per_host_limit = max(1, max_per_host)
     sem_lock = threading.Lock()
     host_semaphores: dict[str, threading.BoundedSemaphore] = {}
+
+    url_to_base: dict[str, str] = {}
+    unique_bases: list[str] = []
+    seen_bases: set[str] = set()
+    for url in urls:
+        base = urllib.parse.urldefrag(url).url
+        url_to_base[url] = base
+        if base not in seen_bases:
+            seen_bases.add(base)
+            unique_bases.append(base)
 
     def _run_one(url: str) -> tuple[str, tuple[str, int | None, str]]:
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -550,13 +577,13 @@ def check_urls(
         with semaphore:
             return url, probe(url, timeout, allow_local=allow_local)
 
-    scheduled = _interleave_by_host(urls)
+    scheduled = _interleave_by_host(unique_bases)
     pool_size = max(1, min(workers, len(scheduled)))
-    results: dict[str, tuple[str, int | None, str]] = {}
+    base_results: dict[str, tuple[str, int | None, str]] = {}
     with ThreadPoolExecutor(max_workers=pool_size) as executor:
-        for url, outcome in executor.map(_run_one, scheduled):
-            results[url] = outcome
-    return results
+        for base, outcome in executor.map(_run_one, scheduled):
+            base_results[base] = outcome
+    return {url: base_results[base] for url, base in url_to_base.items()}
 
 
 def _positive_int(raw: str) -> int:
@@ -591,7 +618,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: root directory not found: {root}", file=sys.stderr)
         return 2
 
-    url_locations = external_url_locations(root)
+    try:
+        url_locations = external_url_locations(root)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
     if not url_locations:
         print("No external links found.")
         return 0

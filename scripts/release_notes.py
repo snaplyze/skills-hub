@@ -45,12 +45,13 @@ def _load_markdown_module():
 
 _markdown = _load_markdown_module()
 
-# Semantic Versioning 2.0.0 with a required leading "v".
+# Semantic Versioning 2.0.0 with a required leading "v" and no +build metadata
+# (matching .github/workflows/release.yml and install/lib.sh; GitHub Releases
+# rewrites '+' to '.' in uploaded asset names, which would break SHA256SUMS).
 SEMVER_TAG_RE = re.compile(
     r"^v(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)"
     r"(?:-(?P<prerelease>(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?"
-    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$"
 )
 SECTION_RE = re.compile(
     r"^ {0,3}##[ \t]+\[(?P<version>[^\]]+)\](?:\([^)\n]+\))?(?:[ \t]+-[ \t]+.*)?[ \t]*$"
@@ -127,6 +128,8 @@ def extract_section(changelog: Path, version: str) -> str:
         text = changelog.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise ValueError(f"changelog not found: {changelog}") from None
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"cannot read changelog {changelog}: {error}") from None
 
     normalized = _markdown.normalize_newlines(text)
     raw_lines = normalized.splitlines()

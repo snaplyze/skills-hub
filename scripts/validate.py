@@ -187,26 +187,90 @@ UniqueKeySafeLoader.add_implicit_resolver(
 )
 
 
+def _read_text_checked(path: Path, errors: list[str], *, root: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        rel = _display_path(path, root)
+        errors.append(f"{rel}: cannot read UTF-8 text: {error}")
+        return None
+
+
+def _split_inline_code_spans(text: str) -> list[tuple[bool, str]]:
+    """Split text into (is_code_span, segment) tuples honoring exact backtick run lengths."""
+    parts: list[tuple[bool, str]] = []
+    pos = 0
+    n = len(text)
+    plain_start = 0
+    while pos < n:
+        tick = text.find("`", pos)
+        if tick == -1:
+            break
+        # Count unescaped opener run length (backslash before opener escapes one backtick).
+        bs = 0
+        k = tick - 1
+        while k >= 0 and text[k] == "\\":
+            bs += 1
+            k -= 1
+        if bs % 2 == 1:
+            pos = tick + 1
+            continue
+        run_end = tick
+        while run_end < n and text[run_end] == "`":
+            run_end += 1
+        tick_len = run_end - tick
+        search = run_end
+        close_start = -1
+        close_end = -1
+        while search < n:
+            nxt = text.find("`", search)
+            if nxt == -1:
+                break
+            nxt_end = nxt
+            while nxt_end < n and text[nxt_end] == "`":
+                nxt_end += 1
+            if nxt_end - nxt == tick_len:
+                close_start = nxt
+                close_end = nxt_end
+                break
+            search = nxt_end
+        if close_start != -1:
+            if tick > plain_start:
+                parts.append((False, text[plain_start:tick]))
+            inner = text[run_end:close_start]
+            if len(inner) >= 2 and inner[0] == " " and inner[-1] == " " and inner.strip(" "):
+                inner = inner[1:-1]
+            parts.append((True, inner))
+            pos = close_end
+            plain_start = close_end
+        else:
+            pos = run_end
+    if plain_start < n:
+        parts.append((False, text[plain_start:]))
+    return parts
+
+
 def slug(text: str) -> str:
     """Match GitHub's GFM heading anchor slugging."""
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"<[^>]*>", "", text)
-    text = text.strip().lower()
-    # Preserve underscores inside inline code spans (e.g., `__init__`), strip emphasis elsewhere.
-    parts = re.split(r"(`+[^`]*`+)", text)
-    cleaned: list[str] = []
-    for part in parts:
-        if part.startswith("`") and part.endswith("`"):
-            cleaned.append(part.strip("`"))
+    code_spans: list[str] = []
+    template_parts: list[str] = []
+    for is_code, part in _split_inline_code_spans(text):
+        if is_code:
+            template_parts.append(f"\x00{len(code_spans)}\x00")
+            code_spans.append(part.lower())
         else:
-            part = re.sub(r"[*~]", "", part)
-            part = re.sub(r"(?<!\w)_+|_+(?!\w)", "", part)
-            cleaned.append(part)
-    text = "".join(cleaned)
-    text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
-    text = text.replace("\t", " ")
-    return text.replace(" ", "-")
+            template_parts.append(part.replace("\x00", ""))
+    template = "".join(template_parts)
+    template = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", template)
+    template = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", template)
+    template = re.sub(r"<[^>]*>", "", template)
+    template = template.lower()
+    template = re.sub(r"[*~]", "", template)
+    template = re.sub(r"(?<!\w)_+|_+(?!\w)", "", template)
+    joined = re.sub(r"\x00(\d+)\x00", lambda m: code_spans[int(m.group(1))], template).strip()
+    joined = re.sub(r"[^\w\s-]", "", joined, flags=re.UNICODE)
+    joined = joined.replace("\t", " ")
+    return joined.replace(" ", "-")
 
 
 def _markdown_headings_from_preprocessed(stripped: str, masked: str) -> set[str]:
@@ -232,27 +296,37 @@ def _markdown_headings_from_preprocessed(stripped: str, masked: str) -> set[str]
             suffix += 1
         anchors.add(f"{base}-{suffix}")
 
+    comment_masked_lines: list[str] | None = None
     index = 0
     while index < len(lines):
         line = lines[index]
+        raw_line = raw_lines[index]
         heading = ATX_HEADING_RE.match(line)
         if heading:
-            raw_heading = ATX_HEADING_RE.match(raw_lines[index])
-            raw = CLOSING_HASHES_RE.sub(
-                "", (raw_heading.group(2) if raw_heading else heading.group(2)) or ""
-            )
-            add(raw)
-            index += 1
-            continue
+            raw_heading = ATX_HEADING_RE.match(raw_line)
+            if raw_heading:
+                raw = CLOSING_HASHES_RE.sub("", raw_heading.group(2) or "")
+                add(raw)
+                index += 1
+                continue
         if (
-            line.strip()
-            and not line.lstrip().startswith(("-", "*", ">", "|"))
+            raw_line.strip()
+            and not raw_line.lstrip().startswith(("-", "*", ">", "|"))
             and index + 1 < len(lines)
             and SETEXT_UNDERLINE_RE.match(lines[index + 1])
+            and SETEXT_UNDERLINE_RE.match(raw_lines[index + 1])
         ):
-            add(raw_lines[index])
-            index += 2
-            continue
+            has_visible_text = bool(line.strip())
+            if not has_visible_text:
+                if comment_masked_lines is None:
+                    comment_masked_lines = _markdown.mask_code_and_comments(
+                        stripped, mask_code=False
+                    ).splitlines()
+                has_visible_text = bool(comment_masked_lines[index].strip())
+            if has_visible_text:
+                add(raw_line)
+                index += 2
+                continue
         index += 1
     return anchors
 
@@ -397,12 +471,14 @@ def _scan_inline_links(text: str) -> list[str]:
     return targets
 
 
-def _extract_markdown_links_from_masked(scan: str) -> list[str]:
+def _extract_markdown_links_from_masked(scan: str, raw_stripped: str | None = None) -> list[str]:
     all_definition_targets: list[str] = []
     lines: list[str] = []
-    for line in scan.splitlines():
+    masked_lines = scan.splitlines()
+    raw_lines = raw_stripped.splitlines() if raw_stripped is not None else masked_lines
+    for line, raw_line in zip(masked_lines, raw_lines, strict=True):
         definition = REF_DEF_RE.match(line)
-        if definition:
+        if definition and REF_DEF_RE.match(raw_line):
             all_definition_targets.append(definition.group(2))
             lines.append("")
         else:
@@ -419,8 +495,8 @@ def _extract_markdown_links_from_masked(scan: str) -> list[str]:
 
 
 def extract_markdown_links(text: str) -> list[str]:
-    _, masked = preprocess_markdown(text)
-    return _extract_markdown_links_from_masked(masked)
+    stripped, masked = preprocess_markdown(text)
+    return _extract_markdown_links_from_masked(masked, stripped)
 
 
 def check_markdown_links(
@@ -437,7 +513,12 @@ def check_markdown_links(
     if preprocessed is not None:
         stripped, masked = preprocessed
     else:
-        raw_text = path.read_text(encoding="utf-8") if text is None else text
+        if text is None:
+            raw_text = _read_text_checked(path, errors, root=base_root)
+            if raw_text is None:
+                return
+        else:
+            raw_text = text
         stripped, masked = preprocess_markdown(raw_text)
     resolved_path = path.resolve()
     if heading_cache is not None and resolved_path in heading_cache:
@@ -451,7 +532,7 @@ def check_markdown_links(
     skill_resolved = skill_dir.resolve() if skill_dir is not None else None
     rel_display = path.relative_to(base_root)
 
-    for raw_target in _extract_markdown_links_from_masked(masked):
+    for raw_target in _extract_markdown_links_from_masked(masked, stripped):
         target = raw_target.strip()
         if target.startswith("<") and target.endswith(">"):
             target = target[1:-1].strip()
@@ -501,7 +582,10 @@ def check_markdown_links(
         elif heading_cache is not None and candidate in heading_cache:
             target_headings = heading_cache[candidate]
         else:
-            target_headings = markdown_headings(candidate.read_text(encoding="utf-8"))
+            candidate_text = _read_text_checked(candidate, errors, root=base_root)
+            if candidate_text is None:
+                continue
+            target_headings = markdown_headings(candidate_text)
             if heading_cache is not None:
                 heading_cache[candidate] = target_headings
         if anchor not in target_headings:
@@ -620,7 +704,7 @@ def check_reading_sets(
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
         entries, budget_limit = reading_set_entries(data)
-    except (OSError, json.JSONDecodeError, ValueError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         errors.append(f"{manifest_rel}: invalid manifest: {error}")
         return True
     if not entries:
@@ -817,7 +901,9 @@ def check_skill(
             f"{rel}: skill name {skill_dir.name!r} collides with a reserved built-in slash command"
         )
 
-    skill_text = skill_file.read_text(encoding="utf-8")
+    skill_text = _read_text_checked(skill_file, errors, root=base_root)
+    if skill_text is None:
+        return 0
     try:
         frontmatter, body = parse_frontmatter_text(skill_text)
     except (ValueError, yaml.YAMLError) as error:
@@ -938,7 +1024,9 @@ def check_skill(
         if not path.is_file() or path == skill_file:
             continue
         if path.suffix.lower() in MARKDOWN_SUFFIXES:
-            content = path.read_text(encoding="utf-8")
+            content = _read_text_checked(path, errors, root=base_root)
+            if content is None:
+                continue
             if not content:
                 errors.append(f"{path.relative_to(base_root)}: empty markdown file")
             doc_stripped, doc_masked = preprocess_markdown(content)
@@ -953,7 +1041,9 @@ def check_skill(
             )
             _check_placeholders(path, content, errors, root=base_root)
         elif path.suffix.lower() in (".css", ".json", ".py", ".sh"):
-            _check_placeholders(path, path.read_text(encoding="utf-8"), errors, root=base_root)
+            text_content = _read_text_checked(path, errors, root=base_root)
+            if text_content is not None:
+                _check_placeholders(path, text_content, errors, root=base_root)
 
     return description_bytes
 
@@ -1221,7 +1311,7 @@ def check_contrast_fixture(
     fixture_rel = fixture.relative_to(base_root)
     try:
         data = json.loads(fixture.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         errors.append(f"{fixture_rel}: invalid JSON: {error}")
         return
     if not isinstance(data, dict):
@@ -1252,10 +1342,17 @@ def check_contrast_fixture(
     if has_tokens_css:
         assert tokens_css is not None
         tokens_rel = _display_path(tokens_css, base_root)
-        decls = css_declarations(tokens_css.read_text(encoding="utf-8"))
-        defined_tokens = semantic_tokens_from_declarations(decls)
-        theme_property_maps = _theme_property_maps(decls)
-        resolved_tokens = resolve_theme_tokens_from_declarations(decls)
+        tokens_text = _read_text_checked(tokens_css, errors, root=base_root)
+        if tokens_text is None:
+            has_tokens_css = False
+            defined_tokens = set()
+            theme_property_maps = {}
+            resolved_tokens = {}
+        else:
+            decls = css_declarations(tokens_text)
+            defined_tokens = semantic_tokens_from_declarations(decls)
+            theme_property_maps = _theme_property_maps(decls)
+            resolved_tokens = resolve_theme_tokens_from_declarations(decls)
     else:
         if tokens_css is not None:
             tokens_rel = _display_path(tokens_css, base_root)
@@ -1619,7 +1716,9 @@ def check_github_docs(
             continue
         if not path.is_file() or path.suffix.lower() not in MARKDOWN_SUFFIXES:
             continue
-        content = path.read_text(encoding="utf-8")
+        content = _read_text_checked(path, errors, root=base_root)
+        if content is None:
+            continue
         if not content:
             errors.append(f"{path.relative_to(base_root)}: empty markdown file")
         check_markdown_links(
@@ -1656,6 +1755,8 @@ def check_yaml(errors: list[str], *, root: Path | None = None) -> None:
             continue
         try:
             yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeySafeLoader)
+        except (OSError, UnicodeDecodeError) as error:
+            errors.append(f"{path.relative_to(base_root)}: cannot read UTF-8 text: {error}")
         except yaml.YAMLError as error:
             errors.append(f"{path.relative_to(base_root)}: invalid YAML: {error}")
 

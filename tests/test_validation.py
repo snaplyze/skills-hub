@@ -1822,3 +1822,76 @@ def test_aud58_makefile_shellcheck_pr_template_and_universal_lockfile(tmp_path: 
     )
     feat_ids = {item.get("id") for item in feat_tpl["body"] if isinstance(item, dict)}
     assert "observed_failure" in feat_ids
+
+
+def test_aud60_slug_phantom_headings_linear_markdown_and_non_utf8(tmp_path: Path) -> None:
+    import time
+
+    from scripts import _markdown, check_workflows
+
+    # 1. slug() preserves code-span contents before stripping HTML tags and Markdown links,
+    #    including inline code nested inside links/images.
+    assert validate.slug("Using `<div>` elements") == "using-div-elements"
+    assert validate.slug("See `[a](b)` and [link](https://example.com)") == "see-ab-and-link"
+    assert validate.slug("Use `` `<span>` `` and <em>hi</em>") == "use-span-and-hi"
+    assert validate.slug("`__init__` and _italic_") == "__init__-and-italic"
+    assert validate.slug("[`foo`](https://example.com)") == "foo"
+    assert validate.slug("[See `<div>` and `[a](b)`](https://example.com)") == "see-div-and-ab"
+    assert validate.slug("[![`badge`](img.svg)](https://example.com)") == "badge"
+
+    # 2. Masked 1-3 char inline code at line start must not create phantom headings or ref-defs,
+    #    while all-inline-code Setext headings still work and comment-only lines do not.
+    assert validate.markdown_headings("`a`## Not a heading\n") == set()
+    assert validate.markdown_headings("Title\n`a`---\n") == set()
+    assert validate.markdown_headings("<!--\nhello -->\n---\n") == set()
+    assert validate.markdown_headings("<!--\n`not-a-heading`\n-->\n---\n") == set()
+    assert validate.markdown_headings("`code`\n---\n") == {"code"}
+    assert validate.markdown_headings("<!-- comment --> `code`\n---\n") == {"code"}
+    assert validate.extract_markdown_links("`a`[k]: missing.md\n") == []
+    # Real headings and ref-defs still parse normally.
+    assert validate.markdown_headings("## Real heading\n\nTitle\n---\n") == {
+        "real-heading",
+        "title",
+    }
+    assert validate.extract_markdown_links("[k]: real.md\n") == ["real.md"]
+
+    # 3. Strict linear O(N) scaling in _markdown.mask_code_and_comments on large tables,
+    #    unclosed comments, escaped backtick runs, and distinct unmatched backtick lengths.
+    big_table = "\n".join(f"| `cell_{i}` | `val_{i}` |" for i in range(4000))
+    unclosed_comments = "<!-- " * 2500
+    escaped_unmatched = r"\``b " * 2500
+    distinct_unmatched = " ".join("`" * i for i in range(1, 350))
+    t0 = time.monotonic()
+    masked_table = _markdown.mask_code_and_comments(big_table)
+    masked_comments = _markdown.mask_code_and_comments(unclosed_comments)
+    masked_escaped = _markdown.mask_code_and_comments(escaped_unmatched)
+    masked_distinct = _markdown.mask_code_and_comments(distinct_unmatched)
+    elapsed = time.monotonic() - t0
+    assert "`cell_0`" not in masked_table
+    assert masked_comments == unclosed_comments
+    assert masked_escaped == escaped_unmatched
+    assert masked_distinct == distinct_unmatched
+    assert elapsed < 0.75, f"mask_code_and_comments took {elapsed:.3f}s (expected linear O(N))"
+
+    # 4. Non-UTF-8 files produce structured errors (no UnicodeDecodeError traceback).
+    bad_repo = tmp_path / "bad-utf8"
+    bad_skill = bad_repo / "skills" / "demo-skill"
+    (bad_skill / "references").mkdir(parents=True)
+    (bad_skill / "SKILL.md").write_bytes(b"\xff\xfe\x00invalid-utf8")
+    (bad_repo / ".github" / "workflows").mkdir(parents=True)
+    bad_wf = bad_repo / ".github" / "workflows" / "bad.yml"
+    bad_wf.write_bytes(b"\xff\xfe\x00")
+    _, errs = validate.validate_repo(root=bad_repo)
+    assert any("cannot read UTF-8 text" in e for e in errs), errs
+
+    # Non-UTF-8 reference markdown inside a valid skill also produces structured error.
+    bad_ref_repo = tmp_path / "bad-ref-utf8"
+    write_simple_skill(bad_ref_repo, skill_id="ref-demo")
+    ref_file = bad_ref_repo / "skills" / "ref-demo" / "references" / "broken.md"
+    ref_file.parent.mkdir(parents=True)
+    ref_file.write_bytes(b"\xff\xfe\x00")
+    _, ref_errs = validate.validate_repo(root=bad_ref_repo)
+    assert any("cannot read UTF-8 text" in e for e in ref_errs), ref_errs
+
+    wf_errs = check_workflows.check_workflow(bad_wf, bad_repo)
+    assert wf_errs and any("cannot read UTF-8 text" in msg for _, _, msg in wf_errs), wf_errs
