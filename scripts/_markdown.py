@@ -7,6 +7,7 @@ by sibling path via ``importlib.util`` (under ``python3 -I`` isolated mode).
 from __future__ import annotations
 
 import re
+from collections import defaultdict, deque
 
 OPEN_BACKTICK_FENCE_RE = re.compile(r"^ {0,3}(`{3,})[^`]*$")
 OPEN_TILDE_FENCE_RE = re.compile(r"^ {0,3}(~{3,}).*$")
@@ -117,11 +118,14 @@ def _blank_preserving_newlines(segment: str) -> str:
     return "\n".join(" " * len(part) for part in segment.split("\n"))
 
 
-def mask_code_and_comments(text: str) -> str:
-    """Mask CommonMark inline code spans and HTML comments in a single token-jumping pass."""
+def mask_code_and_comments(text: str, *, mask_code: bool = True) -> str:
+    """Mask CommonMark inline code spans and HTML comments in a strict linear O(N) pass."""
     out: list[str] = []
     pos = 0
     n = len(text)
+    no_comment_close = False
+    blank_limit = -1
+    runs_by_len: dict[int, deque[tuple[int, int]]] = defaultdict(deque)
     while pos < n:
         match = MASK_TOKEN_RE.search(text, pos)
         if match is None:
@@ -142,33 +146,42 @@ def mask_code_and_comments(text: str) -> str:
                 pos = start + 1
             continue
         if token == "<!--":
-            close = text.find("-->", end)
-            if close != -1:
-                out.append(_blank_preserving_newlines(text[start : close + 3]))
-                pos = close + 3
-                continue
+            if not no_comment_close:
+                close = text.find("-->", end)
+                if close != -1:
+                    out.append(_blank_preserving_newlines(text[start : close + 3]))
+                    pos = close + 3
+                    continue
+                no_comment_close = True
             out.append(token)
             pos = end
             continue
         # Backtick opener of length tick_len: find matching exact-length closer before blank line.
         tick_len = end - start
-        blank = BLANK_LINE_RE.search(text, end)
-        limit = n if blank is None else blank.start()
-        search_pos = end
+        if end > blank_limit:
+            blank = BLANK_LINE_RE.search(text, end)
+            blank_limit = n if blank is None else blank.start()
+            runs_by_len.clear()
+            scan = end
+            while scan < blank_limit:
+                nxt = text.find("`", scan, blank_limit)
+                if nxt == -1:
+                    break
+                run_end = nxt
+                while run_end < blank_limit and text[run_end] == "`":
+                    run_end += 1
+                runs_by_len[run_end - nxt].append((nxt, run_end))
+                scan = run_end
+        queue = runs_by_len.get(tick_len)
         found = -1
-        while search_pos < limit:
-            next_tick = text.find("`", search_pos, limit)
-            if next_tick == -1:
-                break
-            run_end = next_tick
-            while run_end < limit and text[run_end] == "`":
-                run_end += 1
-            if run_end - next_tick == tick_len:
-                found = run_end
-                break
-            search_pos = run_end
+        if queue:
+            while queue and queue[0][0] < end:
+                queue.popleft()
+            if queue:
+                _, found = queue.popleft()
         if found != -1:
-            out.append(_blank_preserving_newlines(text[start:found]))
+            segment = text[start:found]
+            out.append(_blank_preserving_newlines(segment) if mask_code else segment)
             pos = found
         else:
             out.append(token)

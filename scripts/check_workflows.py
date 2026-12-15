@@ -540,6 +540,8 @@ def check_workflow(path: Path, root: Path) -> list[Error]:
         return [(relative, 1, "symlinked workflow file is not allowed")]
     try:
         workflow = yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+    except (OSError, UnicodeDecodeError) as error:
+        return [(relative, 1, f"cannot read UTF-8 text: {error}")]
     except yaml.YAMLError as error:
         return [(relative, 1, f"invalid YAML: {error}")]
 

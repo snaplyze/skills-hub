@@ -25,6 +25,7 @@ class Handler(BaseHTTPRequestHandler):
     in_flight = 0
     peak_in_flight = 0
     trickle_get_hits = 0
+    count_ok_hits = 0
 
     def do_HEAD(self) -> None:  # noqa: N802 - http.server API
         if self.path == "/head405":
@@ -73,7 +74,14 @@ class Handler(BaseHTTPRequestHandler):
                     Handler.in_flight -= 1
             return
 
-        if self.path in ("/ok", "/head405", "/head501", "/head-error-get-ok", "/wiki/Foo_(bar)"):
+        if self.path == "/count-ok":
+            with Handler.in_flight_lock:
+                Handler.count_ok_hits += 1
+            self.send_response(200)
+            self.end_headers()
+            if not head:
+                self.wfile.write(b"ok")
+        elif self.path in ("/ok", "/head405", "/head501", "/head-error-get-ok", "/wiki/Foo_(bar)"):
             self.send_response(200)
             self.end_headers()
             if not head:
@@ -523,3 +531,47 @@ def test_aud49_shared_markdown_masking_and_private_dir_pruning(tmp_path: Path) -
     assert locs["https://after-ws-blank-line.example/ok"] == [("edge.md", 17)]
     assert locs["https://final-line.example/ok"] == [("edge.md", 21)]
     assert locs["https://from-markdown-ext.example/ok"] == [("extra.markdown", 1)]
+
+
+def test_aud60_redirect_reason_fragment_dedup_nat64_and_non_utf8(
+    tmp_path: Path, server: tuple[str, int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    base, _ = server
+
+    # 1. Exceeding max redirects preserves error.reason in detail.
+    state, status, detail = probe(f"{base}/redirect-loop", 2, allow_local=True)
+    assert (state, status) == ("failed", 302)
+    assert "exceeded max redirects" in detail, detail
+
+    # 2. Fragment-only URL variants deduplicate network probes via urldefrag().
+    with Handler.in_flight_lock:
+        Handler.count_ok_hits = 0
+    urls = [f"{base}/count-ok#alpha", f"{base}/count-ok#beta", f"{base}/count-ok"]
+    outcomes = cel.check_urls(urls, 2, workers=3, max_per_host=3, allow_local=True)
+    assert set(outcomes) == set(urls)
+    assert all(outcome[0] == "ok" for outcome in outcomes.values())
+    with Handler.in_flight_lock:
+        assert Handler.count_ok_hits == 1, f"expected 1 probe, got {Handler.count_ok_hits}"
+
+    # 3. IPv6/NAT64, CGNAT, 6to4, Teredo, and IPv4-mapped IPv6 prefixes are explicitly blocked.
+    for blocked in (
+        "64:ff9b::127.0.0.1",
+        "64:ff9b::93.184.216.34",
+        "64:ff9b:1::1",
+        "100.64.0.1",
+        "2002:7f00:0001::1",
+        "2001::1",
+        "::ffff:127.0.0.1",
+        "::ffff:93.184.216.34",
+        "::ffff:0:127.0.0.1",
+    ):
+        assert not cel._is_global_ip(blocked), f"expected {blocked} to be blocked"
+    assert cel._is_global_ip("93.184.216.34")
+    assert cel._is_global_ip("2606:2800:220:1:248:1893:25c8:1946")
+
+    # 4. Non-UTF-8 markdown file fails cleanly with exit 1 (no traceback).
+    bad_root = tmp_path / "bad-links"
+    bad_root.mkdir()
+    (bad_root / "broken.md").write_bytes(b"\xff\xfe\x00")
+    assert main(["--root", str(bad_root)]) == 1
+    assert "error:" in capsys.readouterr().err
