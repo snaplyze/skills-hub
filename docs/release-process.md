@@ -236,7 +236,7 @@ an ancestor of `origin/main` fails even if the tag itself is valid.
 Download all assets from the release into one directory:
 
 ```bash
-VERSION=v1.5.0  # replace with a signed release tag (v1.4.0+)
+VERSION=v1.6.0  # replace with a signed release tag (v1.4.0+)
 gh release download "$VERSION" --repo snaplyze/skills-hub \
   --pattern 'skills-hub-*.tar.gz' \
   --pattern 'SHA256SUMS' \

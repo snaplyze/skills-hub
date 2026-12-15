@@ -7,6 +7,114 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
+### Added
+
+- Five new portable Agent Skills (bringing the hub to **16 portable skills** —
+  13 model-invoked plus 3 zero-context user-invoked skills with
+  `disable-model-invocation: true`), synthesized in original MIT prose with
+  attribution in `THIRD_PARTY_NOTICES.md`:
+  - `domain-modeling` (model-invoked): ubiquitous domain glossaries
+    (`GLOSSARY.md` / `GLOSSARY-MAP.md` with anti-bloat cap), verbal-vs-code
+    contradiction checks, and selective three-gate ADRs respecting existing
+    house ADR conventions.
+  - `technical-docs` (model-invoked): lightweight README/repo docs audit mode
+    and full four-track documentation architecture (Quick starts, Learn DAG
+    without forward mentions, Guides, hand-written Reference with bidirectional
+    export coverage, 5 deterministic CI doc checks, redirect hygiene, and
+    format-choice heuristics).
+  - `architecture-review` (user-invoked, `disable-model-invocation: true`):
+    bounded, read-only `git log` churn-scoped structural survey producing 100%
+    offline Markdown + Mermaid reports and stopping cleanly at ranked
+    deepening candidates (`Strong` / `Worth exploring` / `Speculative`).
+  - `retro` (user-invoked, `disable-model-invocation: true`): propose-only
+    post-session retrospective grounded in concrete observed friction
+    (mechanical -> CI checks, judgement -> reviewer standards, navigation
+    pointers, rule pruning).
+  - `session-handoff` (user-invoked, `disable-model-invocation: true`):
+    harness-portable, dated, commit-SHA-pinned, `<REDACTED>`, pointer-only
+    handoff note using a user-confirmed non-volatile path instead of `/tmp`.
+- CSS Color 4 `oklab()` and `oklch()` parsing/conversion, `--tokens <css>`
+  standalone semantic combination resolution (99 WCAG 2.2 AA checks), and
+  configurable opaque `--backdrop <color>` (CLI, per-pair, and per-combination
+  token/literal support) in `skills/frontend-design/scripts/contrast.py`.
+- Decided non-goals registry (`docs/out-of-scope.md`), user-facing
+  `"It's working if"` verification tells in `README.md`, optional stakeholder
+  questionnaire reference and reading-set manifest under
+  `skills/specification/`, and upstream evaluation record in
+  `docs/audits/2026-12-14-mattpocock-skills-review.md`.
+
+### Changed
+
+- Upgraded all 11 existing skills with original behavioral synthesis (zero
+  verbatim upstream prose copied; all `V2_REQUIRED`, portability, and 32 KiB
+  reading budgets preserved):
+  - `skill-authoring`: Two Loads (`disable-model-invocation: true` + DAG
+    invariant), context-pointer trigger pruning, 3-tier disclosure / sprawl,
+    binary `Done when:` predicates, pruning taxonomy, dual `reading-sets.json`
+    schema, and anti-recursion / pure-reference / untrusted-input guardrails.
+  - `specification`: frontier rounds, numbered `yes`-polarity recommendations,
+    continuous facts-vs-decisions split, upfront test seams, durable path-free
+    prose, no-interview synthesis, and throwaway prototype detour.
+  - `systematic-debugging`: hard Phase 1 red-command gate, 10-tier
+    feedback-loop ladder, flake amplification, performance-regression branch,
+    `[DEBUG-xxxx]` probes, 3–5 ranked hypotheses, 3-falsified stop predicate +
+    structured handoff, missing-seam reporting, and untrusted-data /
+    `<REDACTED>` guardrails.
+  - `orchestration`: generalized untrusted-data boundary across all subagents,
+    phase-boundary context hygiene tree, HITL vs AFK boundary rule, upfront
+    read-only exploration + dynamic frontier dispatch, and primary-source
+    external research brief.
+  - `frontend-design`: third-person trigger description with `non-UI` and
+    `native-only` anti-triggers, plus `animation-delay: 0ms !important` and
+    `transition-delay: 0ms !important` in `prefers-reduced-motion: reduce`.
+  - `test-driven-development`, `code-review`, `clean-code`,
+    `implementation-planning`, `autonomous-execution`, and `delivery`:
+    seam-first TDD anti-patterns & rationalization counters, fail-fast
+    two-axis reviews & 12 judgement smells, deep modules / Deletion Test /
+    1-vs-2 adapter rule / Design It Twice, prefactoring & Expand–Contract
+    planning, worktree hazards & date/SHA-pinned recovery notes, Merge Danger /
+    Before-After evidence / visual PR summary / primary-source conflict
+    resolution.
+- Reconciled cross-skill workflow contracts (`*.progress.md` Git lifecycle,
+  removal of unilateral `parked` bypass on open `P0`/`P1`, parent-commit vs
+  isolated-branch rules, and `rulings made` rollup in `delivery`).
+- Updated `github/codeql-action` to `v4.39.7`, `actions/setup-node` to `7.2.0`,
+  `ruff` to `0.17.7`, restored universal hash-lockfile markers in
+  `requirements-dev.txt`, aligned `Makefile` `SHELLCHECK` resolution with
+  `$(PYTHON)`, and enhanced issue templates and `CONTRIBUTING.md`.
+
+### Fixed
+
+- Fixed WCAG 2.2 SC 2.5.7 wording (`accessibility.md`), dark-theme
+  `prefers-contrast: more` and `.skip-link` (`tokens.css`), `@starting-style`
+  and `--color-surface` (`implementation.md`), and fail-closed `contrast.py`
+  edge cases (empty pairs, `NaN`/overflowing finite hues and Oklab coordinates,
+  `_display_ratio` truncation, incompatible flags, CSS cycle invalidation).
+- Fixed `scripts/validate.py` GFM `slug()` inline code span handling and
+  masked phantom headings, linearized `scripts/_markdown.py` to strict `O(N)`,
+  unified SemVer `+build` rejection across scripts and installer, preserved
+  3xx `error.reason` and added `urldefrag` deduplication + explicit
+  IPv6/NAT64/CGNAT/6to4/Teredo SSRF blocks in `scripts/check_external_links.py`,
+  and caught `(OSError, UnicodeDecodeError)` across all scripts.
+- Hardened `install/lib.sh` with a fail-closed `Bash 4.4+` guard, pre-dry-run
+  `.skills-hub-backups` and write-tool checks, `wait` on skill discovery
+  pipelines, non-commit tag error handling, stray `--list` argument rejection,
+  and multiline quoted YAML blank-line folding.
+- Eliminated `time.sleep` timing races in `tests/test_external_links.py`,
+  repaired broken `CONTRIBUTING.md` link in `.github/PULL_REQUEST_TEMPLATE.md`,
+  and expanded test coverage across installer, validator, release, workflow,
+  skill-suite, and contrast suites (427 tests, 0 warnings).
+
+### Security
+
+- Made `scripts/release_checks.py` fail closed on missing/invalid `details_url`
+  (`run_id is None`) for GitHub Actions check-runs, added live bash matrix
+  testing of `.github/workflows/release.yml` `Verify signed tag` (9 scenarios:
+  valid baseline plus 8 attack/rejection cases), and hardened heredoc skipping
+  and `GIT_*` environment isolation in test helpers.
+
 ## [1.5.0] - 2026-11-28
 
 ### Added
@@ -303,7 +411,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Contribution guide, code of conduct, security policy, governance, issue
   templates, and pull request template.
 
-[Unreleased]: https://github.com/snaplyze/skills-hub/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/snaplyze/skills-hub/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/snaplyze/skills-hub/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/snaplyze/skills-hub/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/snaplyze/skills-hub/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/snaplyze/skills-hub/compare/v1.2.0...v1.3.0
