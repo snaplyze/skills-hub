@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts import validate
 
@@ -141,16 +140,12 @@ def skill_text(skill_id: str) -> str:
 
 
 def skill_body(text: str) -> str:
-    end = text.find("\n---\n", 4)
-    return text[end + 5 :] if text.startswith("---\n") and end != -1 else text
+    _, body = validate.parse_frontmatter_text(text)
+    return body
 
 
 def frontmatter(text: str) -> dict:
-    assert text.startswith("---\n")
-    end = text.find("\n---\n", 4)
-    assert end != -1
-    data = yaml.safe_load(text[4:end])
-    assert isinstance(data, dict)
+    data, _ = validate.parse_frontmatter_text(text)
     return data
 
 

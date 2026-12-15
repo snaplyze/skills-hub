@@ -528,3 +528,46 @@ def test_aud56_css_token_parser_scoping_cycles_and_malformed_inputs(tmp_path: Pa
         res = run_contrast("--pairs", str(bad_payload), "--tokens", str(valid_css), "--check")
         assert res.returncode == 2, f"bad combos {idx} should fail closed"
         assert "error:" in res.stderr
+
+
+def test_aud61_file_pairs_transparent_malformed_json_and_json_aaa(tmp_path: Path) -> None:
+    # 1. File-based --pairs <file> (not stdin '-').
+    pairs_file = tmp_path / "pairs.json"
+    pairs_file.write_text(
+        json.dumps([{"label": "ink on paper", "fg": "#1b1916", "bg": "#f7f6f2", "size": "normal"}]),
+        encoding="utf-8",
+    )
+    ok = run_contrast("--pairs", str(pairs_file), "--check")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "ink on paper" in ok.stdout
+
+    # 2. transparent keyword composites onto opaque background -> 1.00:1 FAIL.
+    trans = run_contrast("transparent", "#ffffff", "--json", "--check")
+    assert trans.returncode == 1
+    trans_entry = json.loads(trans.stdout)[0]
+    assert trans_entry["ratio"] == 1.0
+    assert trans_entry["aa"] is False
+
+    # 3. Malformed JSON and unknown size fail closed with exit code 2.
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not-json", encoding="utf-8")
+    assert run_contrast("--pairs", str(bad_json)).returncode == 2
+
+    bad_size_file = tmp_path / "bad-size.json"
+    bad_size_file.write_text(
+        json.dumps([{"fg": "#000000", "bg": "#ffffff", "size": "bogus"}]),
+        encoding="utf-8",
+    )
+    assert run_contrast("--pairs", str(bad_size_file)).returncode == 2
+    assert run_contrast("#000000", "#ffffff", "--size", "bogus").returncode == 2
+
+    # 4. --json with --size normal emits boolean aaa (True for 21:1, False for 4.54:1)
+    #    and None for --size ui.
+    hi = json.loads(run_contrast("#000000", "#ffffff", "--size", "normal", "--json").stdout)[0]
+    assert hi["aa"] is True and hi["aaa"] is True
+
+    mid = json.loads(run_contrast("#767676", "#ffffff", "--size", "normal", "--json").stdout)[0]
+    assert mid["aa"] is True and mid["aaa"] is False
+
+    ui = json.loads(run_contrast("#000000", "#ffffff", "--size", "ui", "--json").stdout)[0]
+    assert ui["aa"] is True and ui["aaa"] is None

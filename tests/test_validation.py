@@ -1549,17 +1549,17 @@ def test_aud46_markdown_links_footnotes_multiline_and_yaml12_rules(tmp_path: Pat
         assert not hasattr(validate, dead), f"dead symbol {dead} still exists"
 
 
-def test_aud49_markdownlint_ignores_private_dirs_and_shared_blockquote_fence(
-    tmp_path: Path,
-) -> None:
-    # 1. Shared _markdown closes blockquote fence on blockquote exit.
+def test_aud49_markdown_blockquote_fence_exit() -> None:
+    # Shared _markdown closes blockquote fence on blockquote exit.
     links = validate.extract_markdown_links(
         "> ```text\n> [ignored](ignored.md)\n\n[real](real.md)\n"
     )
     assert "real.md" in links
     assert "ignored.md" not in links
 
-    # 2. .markdownlint-cli2.jsonc ignores private/ignored dirs while still linting real files.
+
+def test_aud49_markdownlint_ignores_private_dirs(tmp_path: Path) -> None:
+    # .markdownlint-cli2.jsonc ignores private/ignored dirs while still linting real files.
     cfg_raw = (REPO_ROOT / ".markdownlint-cli2.jsonc").read_text(encoding="utf-8")
     cfg_json = re.sub(r"(?m)^\s*//.*$", "", cfg_raw)
     cfg = json.loads(cfg_json)
@@ -1581,7 +1581,7 @@ def test_aud49_markdownlint_ignores_private_dirs_and_shared_blockquote_fence(
     if mdlint_bin is None:
         if os.environ.get("CI") or (REPO_ROOT / "node_modules").is_dir():
             pytest.fail("markdownlint-cli2 binary is required")
-        return
+        pytest.skip("markdownlint-cli2 binary not installed locally")
 
     shutil.copy2(REPO_ROOT / ".markdownlint-cli2.jsonc", tmp_path / ".markdownlint-cli2.jsonc")
     (tmp_path / "good.md").write_text("# Good\n", encoding="utf-8")
@@ -1895,3 +1895,81 @@ def test_aud60_slug_phantom_headings_linear_markdown_and_non_utf8(tmp_path: Path
 
     wf_errs = check_workflows.check_workflow(bad_wf, bad_repo)
     assert wf_errs and any("cannot read UTF-8 text" in msg for _, _, msg in wf_errs), wf_errs
+
+
+def test_aud61_wcag_optout_coverage_frontmatter_and_local_refs(tmp_path: Path) -> None:
+    # 1. WCAG opt-out rejects non-opted-out entries plus stale, empty, or unknown coverage.
+    repo = copy_contrast_assets(tmp_path / "optout")
+    data = load_fixture(repo)
+    data["coverage"]["--color-text"] = "decorative excuse"
+    save_fixture(repo, data)
+    assert_contrast_fixture_fails(repo, "cannot opt out")
+
+    repo2 = copy_contrast_assets(tmp_path / "stale-empty-unknown")
+    data2 = load_fixture(repo2)
+    data2["coverage"]["--color-stale-ghost"] = ["light: text / canvas"]
+    data2["coverage"]["--color-text"] = []
+    data2["coverage"]["--color-accent"] = ["light: unknown-label"]
+    save_fixture(repo2, data2)
+    assert_contrast_fixture_fails(
+        repo2,
+        "references unknown token(s): --color-stale-ghost",
+        "must list at least one pair or combination",
+        "references unknown label 'light: unknown-label'",
+    )
+
+    # 2. Missing required frontmatter key (license), description length bounds (<40 and >1024).
+    fm_root = tmp_path / "fm"
+    no_lic = fm_root / "skills" / "no-license"
+    no_lic.mkdir(parents=True)
+    (no_lic / "SKILL.md").write_text(
+        "---\nname: no-license\ndescription: A valid length description missing its license field.\n---\n\n# Body\n",
+        encoding="utf-8",
+    )
+    assert_skill_fails(fm_root, "frontmatter needs a non-empty 'license'", skill_id="no-license")
+
+    short_desc = fm_root / "skills" / "short-desc"
+    short_desc.mkdir(parents=True)
+    (short_desc / "SKILL.md").write_text(
+        "---\nname: short-desc\ndescription: Too short.\nlicense: MIT\n---\n\n# Body\n",
+        encoding="utf-8",
+    )
+    assert_skill_fails(fm_root, "description is too short", skill_id="short-desc")
+
+    long_desc = fm_root / "skills" / "long-desc"
+    long_desc.mkdir(parents=True)
+    (long_desc / "SKILL.md").write_text(
+        f"---\nname: long-desc\ndescription: {'a' * 1025}\nlicense: MIT\n---\n\n# Body\n",
+        encoding="utf-8",
+    )
+    assert_skill_fails(fm_root, "description exceeds 1024 characters", skill_id="long-desc")
+
+    # 3. Bad skill_dir.name and missing SKILL.md inside skills/<dir>/.
+    bad_dir_root = tmp_path / "bad-dir"
+    bad_dir = bad_dir_root / "skills" / "Bad_Dir"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "SKILL.md").write_text(
+        "---\nname: Bad_Dir\ndescription: A sufficiently long description for bad directory name testing.\nlicense: MIT\n---\n\n# Bad\n",
+        encoding="utf-8",
+    )
+    assert_skill_fails(
+        bad_dir_root, "directory name must be lowercase kebab-case", skill_id="Bad_Dir"
+    )
+
+    missing_md_root = tmp_path / "missing-md"
+    (missing_md_root / "skills" / "empty-skill").mkdir(parents=True)
+    assert_skill_fails(missing_md_root, "missing SKILL.md", skill_id="empty-skill")
+
+    # 4. Missing in-skill backtick reference caught by _check_local_refs.
+    ref_root = tmp_path / "missing-ref"
+    ref_skill = ref_root / "skills" / "ref-check"
+    ref_skill.mkdir(parents=True)
+    (ref_skill / "SKILL.md").write_text(
+        "---\nname: ref-check\ndescription: A sufficiently long description to test missing local backtick refs.\nlicense: MIT\n---\n\nRead `references/missing-guide.md` first.\n",
+        encoding="utf-8",
+    )
+    assert_skill_fails(
+        ref_root,
+        "missing referenced file -> references/missing-guide.md",
+        skill_id="ref-check",
+    )

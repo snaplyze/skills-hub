@@ -77,6 +77,26 @@ def workspace(tmp_path: Path) -> SimpleNamespace:
     return make_workspace(tmp_path)
 
 
+@pytest.fixture
+def git_workspace(tmp_path: Path) -> SimpleNamespace:
+    """Create a clean v1.2.3-tagged git workspace directly without an extra copy+rmtree cycle."""
+    repo = tmp_path / "repo"
+    shutil.copytree(_tagged_default_template(), repo)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = isolated_git_env(home=home)
+    return SimpleNamespace(
+        tmp_path=tmp_path,
+        repo=repo,
+        home=home,
+        target=tmp_path / "target",
+        env=env,
+        installer=repo / "install" / "opencode.sh",
+        antigravity_installer=repo / "install" / "antigravity.sh",
+        opencode_installer=repo / "install" / "opencode.sh",
+    )
+
+
 def run_installer(
     workspace: SimpleNamespace,
     *args: str,
@@ -89,6 +109,7 @@ def run_installer(
         env=env or workspace.env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=False,
     )
 
@@ -100,6 +121,7 @@ def run_git(workspace: SimpleNamespace, *args: str) -> subprocess.CompletedProce
         env=workspace.env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=False,
     )
 
@@ -464,8 +486,8 @@ def test_dry_run_does_not_create_target(workspace: SimpleNamespace) -> None:
     assert not workspace.target.exists()
 
 
-def test_verify_requires_clean_checkout_at_exact_tag(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_requires_clean_checkout_at_exact_tag(git_workspace: SimpleNamespace) -> None:
+    workspace = git_workspace
     before = tree_snapshot(workspace.repo / "skills")
 
     result = run_installer(
@@ -500,8 +522,8 @@ def test_verify_accepts_clean_checkout_at_any_exact_release_tag(
     assert (workspace.target / "frontend-design" / "SKILL.md").is_file()
 
 
-def test_verify_rejects_dirty_checkout(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_rejects_dirty_checkout(git_workspace: SimpleNamespace) -> None:
+    workspace = git_workspace
     (workspace.repo / "skills" / "frontend-design" / "SKILL.md").write_text(
         FRONTEND_SKILL + "\nlocal edit\n",
         encoding="utf-8",
@@ -521,8 +543,8 @@ def test_verify_rejects_dirty_checkout(workspace: SimpleNamespace) -> None:
     assert not workspace.target.exists()
 
 
-def test_verify_rejects_untracked_files(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_rejects_untracked_files(git_workspace: SimpleNamespace) -> None:
+    workspace = git_workspace
     (workspace.repo / "untracked.txt").write_text("local\n", encoding="utf-8")
 
     result = run_installer(
@@ -538,8 +560,8 @@ def test_verify_rejects_untracked_files(workspace: SimpleNamespace) -> None:
     assert "local changes" in result.stderr
 
 
-def test_verify_rejects_ref_not_at_head(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_rejects_ref_not_at_head(git_workspace: SimpleNamespace) -> None:
+    workspace = git_workspace
     second = run_git(
         workspace,
         "-c",
@@ -565,8 +587,8 @@ def test_verify_rejects_ref_not_at_head(workspace: SimpleNamespace) -> None:
     assert "not the commit tagged" in result.stderr
 
 
-def test_verify_rejects_missing_tag(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_rejects_missing_tag(git_workspace: SimpleNamespace) -> None:
+    workspace = git_workspace
 
     result = run_installer(
         workspace,
@@ -696,8 +718,10 @@ def test_copy_excludes_secret_files_but_keeps_env_example(workspace: SimpleNames
     assert "opencode reload" in result.stdout
 
 
-def test_verify_rejects_gitignored_secret_file_inside_skills(workspace: SimpleNamespace) -> None:
-    make_git_checkout(workspace)
+def test_verify_rejects_gitignored_secret_file_inside_skills(
+    git_workspace: SimpleNamespace,
+) -> None:
+    workspace = git_workspace
     (workspace.repo / "skills" / "frontend-design" / ".env").write_text(
         "SECRET=1\n", encoding="utf-8"
     )
@@ -855,9 +879,9 @@ def test_copy_handles_dash_filename_and_extended_secret_exclusions(
 
 
 def test_verify_rejects_tracked_symlink_and_ignores_benign_pycache_in_copy(
-    workspace: SimpleNamespace, tmp_path: Path
+    git_workspace: SimpleNamespace, tmp_path: Path
 ) -> None:
-    make_git_checkout(workspace)
+    workspace = git_workspace
 
     # Benign __pycache__ in skills/ is tolerated in --verify --copy and never copied to target.
     cache_dir = workspace.repo / "skills" / "frontend-design" / "__pycache__"
@@ -1086,10 +1110,10 @@ def test_antigravity_installer_default_target_reload_verify_and_lib_guard(
 
 
 def test_aud48_ref_empty_relative_xdg_home_non_xdg_and_dry_run_conflicts(
-    workspace: SimpleNamespace, tmp_path: Path
+    git_workspace: SimpleNamespace, tmp_path: Path
 ) -> None:
+    workspace = git_workspace
     # 1. --ref "" must fail closed even on a cleanly tagged checkout.
-    make_git_checkout(workspace, tag="v1.2.3")
     empty_ref = run_installer(workspace, "--verify", "--ref", "", "--target", str(workspace.target))
     assert empty_ref.returncode != 0
     assert "invalid --ref tag" in empty_ref.stderr
@@ -1532,3 +1556,107 @@ def test_aud59_bash_version_dry_run_backup_list_args_noncommit_tag_and_quoted_bl
             check=True,
         )
         assert out.stdout == expected, f"{skill_name}: {out.stdout!r} != {expected!r}"
+
+
+def test_aud61_installer_rollback_fifo_positional_id_verify_link_and_flags(
+    git_workspace: SimpleNamespace, tmp_path: Path
+) -> None:
+    workspace = git_workspace
+    lib_path = workspace.repo / "install" / "lib.sh"
+
+    # 1. Backup rollback in commit_staged_skill restores original target when final mv fails.
+    rb_target = tmp_path / "rb-target"
+    rb_existing = rb_target / "frontend-design"
+    rb_existing.mkdir(parents=True)
+    (rb_existing / "original.txt").write_text("keep-me\n", encoding="utf-8")
+    missing_staged = rb_target / "does-not-exist"
+    rb_cmd = (
+        f'source "{lib_path}" && TARGET_ROOT="{rb_target}" && FORCE=1 && '
+        f'commit_staged_skill "frontend-design" "{missing_staged}" "{rb_existing}"'
+    )
+    rb_res = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", rb_cmd],
+        env=workspace.env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert rb_res.returncode != 0
+    assert "could not install frontend-design atomically" in rb_res.stderr
+    assert (rb_existing / "original.txt").read_text(encoding="utf-8") == "keep-me\n"
+
+    # cleanup() restores PENDING_BACKUP to PENDING_TARGET on abrupt exit/signal.
+    trap_target = tmp_path / "trap-target"
+    trap_target.mkdir()
+    trap_backup = trap_target / "backup-copy"
+    trap_backup.mkdir()
+    (trap_backup / "saved.txt").write_text("restored\n", encoding="utf-8")
+    trap_dest = trap_target / "frontend-design"
+    trap_cmd = (
+        f'source "{lib_path}" && PENDING_BACKUP="{trap_backup}" && '
+        f'PENDING_TARGET="{trap_dest}" && cleanup'
+    )
+    trap_res = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", trap_cmd],
+        env=workspace.env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    assert trap_res.returncode == 0
+    assert (trap_dest / "saved.txt").read_text(encoding="utf-8") == "restored\n"
+    assert not trap_backup.exists()
+
+    # 2. Passing --verify --link installs a symlink to the verified clean repo skill dir.
+    verify_link_target = tmp_path / "verify-link-target"
+    vlink = run_installer(
+        workspace,
+        "--verify",
+        "--ref",
+        "v1.2.3",
+        "--link",
+        "--target",
+        str(verify_link_target),
+        "frontend-design",
+    )
+    assert vlink.returncode == 0, vlink.stdout + vlink.stderr
+    linked_skill = verify_link_target / "frontend-design"
+    assert linked_skill.is_symlink()
+    assert linked_skill.resolve() == (workspace.repo / "skills" / "frontend-design").resolve()
+
+    # 3. Positional invalid skill IDs and unknown flags fail closed.
+    for bad_id in ("../escape", "Bad_Skill"):
+        bad_id_res = run_installer(workspace, "--target", str(tmp_path / "t-bad"), bad_id)
+        assert bad_id_res.returncode != 0
+        assert "invalid skill id" in bad_id_res.stderr
+
+    unknown_flag = run_installer(workspace, "--no-such-flag")
+    assert unknown_flag.returncode != 0
+    assert "unknown option: --no-such-flag" in unknown_flag.stderr
+
+    # 4. File instead of --target and file instead of .skills-hub-backups (real --force) fail closed.
+    file_target = tmp_path / "regular-file-target"
+    file_target.write_text("not a dir\n", encoding="utf-8")
+    ft_res = run_installer(workspace, "--target", str(file_target), "frontend-design")
+    assert ft_res.returncode != 0
+    assert "target is not a directory" in ft_res.stderr
+
+    bk_target = tmp_path / "bk-file-target"
+    first_inst = run_installer(workspace, "--target", str(bk_target), "frontend-design")
+    assert first_inst.returncode == 0, first_inst.stderr
+    (bk_target / ".skills-hub-backups").write_text("file\n", encoding="utf-8")
+    force_bk = run_installer(workspace, "--force", "--target", str(bk_target), "frontend-design")
+    assert force_bk.returncode != 0
+    assert "backup path is not a directory" in force_bk.stderr
+
+    # 5. FIFO inside a skill directory is refused in both --copy and --link modes.
+    fifo_path = workspace.repo / "skills" / "frontend-design" / "pipe"
+    os.mkfifo(fifo_path)
+    for mode_flag in ("--copy", "--link"):
+        fifo_res = run_installer(
+            workspace, mode_flag, "--target", str(tmp_path / f"fifo-{mode_flag}"), "frontend-design"
+        )
+        assert fifo_res.returncode != 0, f"{mode_flag} should reject FIFO"
+        assert "unsupported file type in skill source" in fifo_res.stderr, fifo_res.stderr
