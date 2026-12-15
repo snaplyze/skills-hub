@@ -51,11 +51,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/slow-head":
             Handler.slow_head_release.wait(timeout=2.0)
-            try:
+            # Client may have already closed the socket after timing out on slow HEAD.
+            with contextlib.suppress(OSError):
                 self.send_response(200)
                 self.end_headers()
-            except OSError:
-                pass
             return
         if self.path in ("/bad-status", "/head-error-get-ok"):
             self.wfile.write(b"NOT_HTTP_GARBAGE\r\n\r\n")
@@ -123,7 +122,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "5")
             self.end_headers()
             if not head:
-                try:
+                # Client intentionally closes the redirect body early; ignore broken-pipe writes.
+                with contextlib.suppress(OSError):
                     self.wfile.write(b"h")
                     self.wfile.flush()
                     # Block remaining body bytes on Event so probe() can only finish early
@@ -132,8 +132,6 @@ class Handler(BaseHTTPRequestHandler):
                     Handler.trickle_wait_done.set()
                     self.wfile.write(b"ello")
                     self.wfile.flush()
-                except OSError:
-                    pass
         elif self.path == "/redirect-ftp":
             self.send_response(302)
             self.send_header("Location", "ftp://example.com/archive.tar.gz")
