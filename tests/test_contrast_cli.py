@@ -571,3 +571,245 @@ def test_aud61_file_pairs_transparent_malformed_json_and_json_aaa(tmp_path: Path
 
     ui = json.loads(run_contrast("#000000", "#ffffff", "--size", "ui", "--json").stdout)[0]
     assert ui["aa"] is True and ui["aaa"] is None
+
+
+def test_aud67_oklab_oklch_parsing_and_conversion(tmp_path: Path) -> None:
+    import math
+
+    # 1. Exact anchors: black, white, pure sRGB red, green, and blue (including negative axes).
+    assert _CONTRAST_MODULE.parse_color("oklab(0 0 0)").hex() == "#000000"
+    assert _CONTRAST_MODULE.parse_color("oklab(1 0 0)").hex() == "#ffffff"
+    assert _CONTRAST_MODULE.parse_color("oklab(100% 0% 0%)").hex() == "#ffffff"
+    assert _CONTRAST_MODULE.parse_color("oklch(0% 0 0)").hex() == "#000000"
+    assert _CONTRAST_MODULE.parse_color("oklch(1 0 180deg)").hex() == "#ffffff"
+    assert _CONTRAST_MODULE.parse_color("oklab(0.627955 0.224863 0.125846)").hex() == "#ff0000"
+    assert _CONTRAST_MODULE.parse_color("oklab(0.86644 -0.233887 0.179498)").hex() == "#00ff00"
+    assert _CONTRAST_MODULE.parse_color("oklab(0.452014 -0.032457 -0.311528)").hex() == "#0000ff"
+    assert _CONTRAST_MODULE.parse_color("oklch(0.627955 0.257683 29.233885deg)").hex() == "#ff0000"
+    # CSS Color 4 % scaling: oklab a/b 100% == 0.4 (signed), oklch C 100% == 0.4.
+    assert (
+        _CONTRAST_MODULE.parse_color("oklab(62.7955% 56.21575% 31.4615%)").hex()
+        == _CONTRAST_MODULE.parse_color("oklab(0.627955 0.224863 0.125846)").hex()
+    )
+    assert (
+        _CONTRAST_MODULE.parse_color("oklab(45.2014% -8.11425% -77.882%)").hex()
+        == _CONTRAST_MODULE.parse_color("oklab(0.452014 -0.032457 -0.311528)").hex()
+    )
+    assert (
+        _CONTRAST_MODULE.parse_color("oklch(62.7955% 64.42075% 29.233885)").hex()
+        == _CONTRAST_MODULE.parse_color("oklch(0.627955 0.257683 29.233885deg)").hex()
+    )
+    # Alternate hue units: deg / turn / grad / rad.
+    c_deg = _CONTRAST_MODULE.parse_color("oklch(0.62 0.16 180deg)")
+    c_turn = _CONTRAST_MODULE.parse_color("oklch(0.62 0.16 0.5turn)")
+    c_grad = _CONTRAST_MODULE.parse_color("oklch(0.62 0.16 200grad)")
+    c_rad = _CONTRAST_MODULE.parse_color(f"oklch(0.62 0.16 {math.pi:.12f}rad)")
+    assert c_deg.hex() == c_turn.hex() == c_grad.hex() == c_rad.hex()
+
+    # Negative chroma in oklch() clamps to 0 (CSS Color 4 §9.3) -> neutral gray.
+    neg_c = _CONTRAST_MODULE.parse_color("oklch(0.5 -0.2 120)")
+    zero_c = _CONTRAST_MODULE.parse_color("oklch(0.5 0 120)")
+    assert neg_c.hex() == zero_c.hex()
+
+    # Alpha channel & finite gamut-safe clamping.
+    alpha_c = _CONTRAST_MODULE.parse_color("oklch(0 0 0 / 50%)")
+    assert alpha_c.hex() == "#00000080"
+    gamut_c = _CONTRAST_MODULE.parse_color("oklch(0.7 0.4 150)")
+    assert 0.0 <= gamut_c.r <= 255.0 and 0.0 <= gamut_c.g <= 255.0 and 0.0 <= gamut_c.b <= 255.0
+
+    # Real examples from design-system.md & implementation.md work directly via CLI.
+    cli_ok = run_contrast("oklch(0.22 0.02 80)", "oklch(0.97 0.01 80)", "--check", "--json")
+    assert cli_ok.returncode == 0, cli_ok.stderr
+    entry = json.loads(cli_ok.stdout)[0]
+    assert entry["aa"] is True and entry["ratio"] > 12.0
+
+    # End-to-end --tokens CSS resolution with oklch(... / alpha) and oklab(...) values.
+    css_file = tmp_path / "oklch-tokens.css"
+    css_file.write_text(
+        ":root {\n"
+        "  --color-ink: oklch(0.22 0.02 80);\n"
+        "  --color-paper: oklab(0.97 0 0);\n"
+        "}\n"
+        '[data-theme="dark"] {\n'
+        "  --color-ink: oklab(1 0 0);\n"
+        "  --color-canvas: oklch(0.18 0.01 80);\n"
+        "  --color-overlay: oklch(0 0 0 / 50%);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    combos_file = tmp_path / "oklch-combos.json"
+    combos_file.write_text(
+        json.dumps(
+            {
+                "pairs": [],
+                "combinations": [
+                    {
+                        "label": "light: ink / paper",
+                        "theme": "light",
+                        "fg": "--color-ink",
+                        "bg": "--color-paper",
+                        "size": "normal",
+                    },
+                    {
+                        "label": "dark: ink / overlay over canvas",
+                        "theme": "dark",
+                        "fg": "--color-ink",
+                        "bg": "--color-overlay",
+                        "backdrop": "--color-canvas",
+                        "size": "normal",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    combo_res = run_contrast("--pairs", str(combos_file), "--tokens", str(css_file), "--check")
+    assert combo_res.returncode == 0, combo_res.stdout + combo_res.stderr
+    assert "2 pass, 0 fail (AA)" in combo_res.stdout
+
+    # Reject legacy comma syntax, wrong arity, invalid units, non-finite inputs, and float overflow.
+    for bad in (
+        "oklch(0.62, 0.16, 250)",
+        "oklab(0.62, 0.1, -0.1)",
+        "oklch(0.62 0.16)",
+        "oklch(0.62 0.16 250 0.5)",
+        "oklab(0.5 0.1 0.1 0.5)",
+        "oklch(0.62 0.16 250px)",
+        "oklab(0.5 0.1px 0.1)",
+        "oklch(NaN 0.1 250)",
+        "oklch(0.5 0.1 250 / )",
+        "oklab(0.5 1e110 0)",
+        "oklch(0.5 1e110 0)",
+    ):
+        with pytest.raises(ValueError):
+            _CONTRAST_MODULE.parse_color(bad)
+
+
+def test_aud67_backdrop_flag_and_pairs_support(tmp_path: Path) -> None:
+    # White text on translucent dark bg:
+    # - Over default WHITE backdrop: bg composites to mid-gray (~#808080) -> white text FAILS AA (3.97:1).
+    # - Over dark canvas backdrop (#12110f): bg stays near-black -> white text PASSES AA (19.96:1)!
+    default_white = run_contrast("#ffffff", "rgba(0, 0, 0, 0.5)", "--json", "--check")
+    assert default_white.returncode == 1
+    assert json.loads(default_white.stdout)[0]["aa"] is False
+
+    dark_bg = run_contrast(
+        "#ffffff", "rgba(0, 0, 0, 0.5)", "--backdrop", "#12110f", "--json", "--check"
+    )
+    assert dark_bg.returncode == 0, dark_bg.stderr
+    dark_entry = json.loads(dark_bg.stdout)[0]
+    assert dark_entry["aa"] is True and dark_entry["ratio"] > 18.0
+
+    # --pairs with CLI --backdrop and per-pair JSON backdrop override.
+    pairs_file = tmp_path / "backdrop-pairs.json"
+    pairs_file.write_text(
+        json.dumps(
+            {
+                "pairs": [
+                    {
+                        "label": "inherits cli dark backdrop",
+                        "fg": "#ffffff",
+                        "bg": "rgb(0 0 0 / 50%)",
+                        "size": "normal",
+                    },
+                    {
+                        "label": "explicit light backdrop override",
+                        "fg": "#000000",
+                        "bg": "rgb(255 255 255 / 50%)",
+                        "backdrop": "#ffffff",
+                        "size": "normal",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    pair_res = run_contrast("--pairs", str(pairs_file), "--backdrop", "#12110f", "--check")
+    assert pair_res.returncode == 0, pair_res.stdout + pair_res.stderr
+    assert "2 pass, 0 fail (AA)" in pair_res.stdout
+
+    # Combinations with literal backdrop and fail-closed errors on bad combination/pair backdrop.
+    css_file = tmp_path / "bd-tokens.css"
+    css_file.write_text(
+        ":root { --color-ink: #ffffff; --color-overlay: rgb(0 0 0 / 50%); --color-canvas: #12110f; }\n",
+        encoding="utf-8",
+    )
+    lit_combo = tmp_path / "lit-combo.json"
+    lit_combo.write_text(
+        json.dumps(
+            {
+                "pairs": [],
+                "combinations": [
+                    {
+                        "label": "literal dark backdrop",
+                        "theme": "light",
+                        "fg": "--color-ink",
+                        "bg": "--color-overlay",
+                        "backdrop": "#12110f",
+                        "size": "normal",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    lit_res = run_contrast("--pairs", str(lit_combo), "--tokens", str(css_file), "--check")
+    assert lit_res.returncode == 0, lit_res.stdout + lit_res.stderr
+
+    for idx, bad_bd in enumerate(("--missing", "", 123, "--color-overlay")):
+        bad_combo = tmp_path / f"bad-combo-bd-{idx}.json"
+        bad_combo.write_text(
+            json.dumps(
+                {
+                    "pairs": [],
+                    "combinations": [
+                        {
+                            "label": f"bad bd {idx}",
+                            "theme": "light",
+                            "fg": "--color-ink",
+                            "bg": "--color-overlay",
+                            "backdrop": bad_bd,
+                            "size": "normal",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        res = run_contrast("--pairs", str(bad_combo), "--tokens", str(css_file), "--check")
+        assert res.returncode == 2, (bad_bd, res.stdout, res.stderr)
+        assert "error:" in res.stderr
+
+    for idx, bad_pair_bd in enumerate(("rgba(0, 0, 0, 0.5)", "", 123)):
+        bad_pair = tmp_path / f"bad-pair-bd-{idx}.json"
+        bad_pair.write_text(
+            json.dumps(
+                [
+                    {
+                        "fg": "#ffffff",
+                        "bg": "rgb(0 0 0 / 50%)",
+                        "backdrop": bad_pair_bd,
+                        "size": "normal",
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+        res = run_contrast("--pairs", str(bad_pair), "--check")
+        assert res.returncode == 2, (bad_pair_bd, res.stdout, res.stderr)
+        assert "error:" in res.stderr
+
+    # Translucent, empty, invalid, or --self-test-combined --backdrop fails closed with exit code 2.
+    for bad_args in (
+        ("#ffffff", "#000000", "--backdrop", "rgba(0, 0, 0, 0.5)"),
+        ("#ffffff", "#000000", "--backdrop", "transparent"),
+        ("#ffffff", "#000000", "--backdrop", ""),
+        ("#ffffff", "#000000", "--backdrop", "not-a-color"),
+        ("--self-test", "--backdrop", "#12110f"),
+    ):
+        res = run_contrast(*bad_args)
+        assert res.returncode == 2, (bad_args, res.stdout, res.stderr)
+
+    # Built-in --self-test stays green (including oklch/oklab & backdrop).
+    st = run_contrast("--self-test")
+    assert st.returncode == 0, st.stdout + st.stderr

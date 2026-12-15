@@ -304,16 +304,29 @@ access, error states, and whether the design feels specific to the product.
 
 The skill will ask for a short design read before coding and report what it actually verified. It will not claim a screenshot is a usability test or an axe scan is full accessibility.
 
+### It's working if
+
+You can tell an installed skill is actually active (not ignored by the harness) when you observe these tells:
+
+- **`frontend-design`**: outputs a short 6-field design read before writing UI code, uses semantic tokens instead of raw values, and reports exact verified vs unverified widths, keyboard checks, and contrast ratios.
+- **`specification`**: investigates repository facts before asking, asks only prerequisite-settled frontier questions with numbered `yes`-polarity recommendations, and names explicit test seams and non-goals.
+- **`implementation-planning` / `autonomous-execution`**: produces small dependency-ordered vertical slices with explicit file ownership and `Consumes`/`Produces` interfaces, writes a failing test first, and keeps a dated, commit-SHA-pinned ledger without skipping failed checks.
+- **`systematic-debugging` / `test-driven-development`**: reproduces a concrete failing command before hypothesizing or editing production code, and adds a regression test that fails before the fix and passes after.
+- **`code-review` / `delivery`**: reviews tests before implementation, cites exact `file:line` evidence with P0/P1/P2 severity, includes a Merge Danger assessment and fresh command outputs, and never bypasses required checks.
+- **User-invoked skills (`architecture-review`, `retro`, `session-handoff`)**: stay silent during ordinary tasks (zero always-loaded model context) and activate only when you explicitly invoke `/<name>` (Antigravity) or `@<name>` (OpenCode), stopping cleanly without unapproved file edits.
+
 ### Contrast checker
 
 ```bash
 cd skills/frontend-design
 python3 scripts/contrast.py "#1b1916" "#f7f6f2" --label "body on canvas"
-python3 scripts/contrast.py --pairs assets/token-contrast-pairs.json --check
+python3 scripts/contrast.py "oklch(0.22 0.02 80)" "oklch(0.97 0.01 80)" --check
+python3 scripts/contrast.py "#ffffff" "rgb(0 0 0 / 50%)" --backdrop "#12110f" --check
+python3 scripts/contrast.py --pairs assets/token-contrast-pairs.json --tokens assets/tokens.css --check
 python3 scripts/contrast.py --self-test
 ```
 
-It supports hex, `rgb()`, `hsl()`, alpha compositing, text/large-text/UI thresholds, JSON output, and a non-zero exit code for CI. The bundled fixture covers 64 light/dark pairs and 35 semantic combinations from the starter token sheet and passes WCAG 2.2 AA.
+It supports hex, `rgb()`, `hsl()`, CSS Color 4 `oklab()`/`oklch()`, alpha compositing over a configurable opaque `--backdrop`, text/large-text/UI thresholds, JSON output, and a non-zero exit code for CI. The bundled fixture covers 64 light/dark pairs and 35 semantic combinations from the starter token sheet and passes WCAG 2.2 AA (`99 pass, 0 fail`).
 
 ## Design principles of this hub
 
@@ -393,6 +406,7 @@ Security features enabled:
 | [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog release history |
 | [`AGENTS.md`](AGENTS.md) | Agent-facing repository facts and guardrails (Russian) |
 | [`docs/plan.md`](docs/plan.md) | Owner-facing stage, audit, and roadmap registry (Russian) |
+| [`docs/out-of-scope.md`](docs/out-of-scope.md) | Decided architectural non-goals registry and revisit triggers |
 | [`docs/audits/2026-12-14-mattpocock-skills-review.md`](docs/audits/2026-12-14-mattpocock-skills-review.md) | Upstream review and adoption matrix for `mattpocock/skills` (`665a2d0`, MIT) |
 
 ## Repository layout
@@ -417,6 +431,7 @@ skills-hub/
 ├── .github/                         # CI, security, issue/PR templates
 ├── docs/
 │   ├── audits/                      # upstream skill and repository audit references
+│   ├── out-of-scope.md              # decided architectural non-goals registry
 │   ├── plan.md                      # audit and stage registry
 │   ├── plans/                       # project-local task plans and ledgers
 │   ├── antigravity-orchestration.md # native Antigravity orchestration guide
