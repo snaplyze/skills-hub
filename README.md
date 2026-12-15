@@ -4,7 +4,7 @@
 
 **Portable, high-craft Agent Skills for Google Antigravity and OpenCode**
 
-Frontend design plus a 12-skill engineering workflow suite following the [Agent Skills open standard](https://agentskills.io/specification).
+Frontend design, 12 model-invoked engineering workflow skills, and 3 user-invoked utility skills following the [Agent Skills open standard](https://agentskills.io/specification).
 
 [![Antigravity](https://img.shields.io/badge/Antigravity-ready-1a73e8)](https://antigravity.google/)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-0f766e)](https://opencode.ai/)
@@ -24,7 +24,7 @@ Frontend design plus a 12-skill engineering workflow suite following the [Agent 
 
 Each skill is a self-contained directory with a `SKILL.md`, optional references, assets, and deterministic scripts. Install them globally into **Google Antigravity** (App, CLI `agy`, IDE & extensions) or **OpenCode**; keep them versioned and audited here.
 
-The repository includes **Frontend Design** plus a compact 12-skill engineering workflow suite: specification, domain modeling, planning, orchestration, execution, debugging, TDD, review, delivery, clean code, technical docs, and skill authoring. Every skill uses standard Agent Skills frontmatter and unified portable Markdown — no plugins, hooks, or session bootstrap required.
+The repository includes **Frontend Design**, a 12-skill model-invoked engineering workflow suite (specification, domain modeling, planning, orchestration, execution, debugging, TDD, review, delivery, clean code, technical docs, and skill authoring), plus 3 explicitly user-invoked skills (`architecture-review`, `retro`, `session-handoff` with `disable-model-invocation: true`, adding zero always-loaded model context). Every skill uses standard Agent Skills frontmatter and unified portable Markdown — no plugins, hooks, or session bootstrap required.
 
 ## Quick start
 
@@ -54,23 +54,26 @@ cd skills-hub
 
 ## Skills
 
-All 13 skills are written in unified English Markdown following the [Agent Skills open standard](https://agentskills.io/specification) (`name` matching folder ID, `compatibility: agentskills`, ≤ 32 KiB per typical reading set):
+All 16 skills are written in unified English Markdown following the [Agent Skills open standard](https://agentskills.io/specification) (`name` matching folder ID, `compatibility: agentskills`, ≤ 32 KiB per typical reading set). The 3 user-invoked skills set `disable-model-invocation: true` so they carry zero always-loaded model trigger load and run only when invoked explicitly (`/<skill-name>` in Antigravity, `@<skill-name>` in OpenCode):
 
-| Skill | Category | Purpose |
-|---|---|---|
-| [`frontend-design`](skills/frontend-design/SKILL.md) | Design & UI | Distinctive, accessible web interface design, design systems, tokens, and WCAG 2.2 AA quality |
-| [`orchestration`](skills/orchestration/SKILL.md) | Workflow | Route complex work across native subagents, workflows, and orchestrators without a plugin |
-| [`specification`](skills/specification/SKILL.md) | Workflow | Turn ambiguous requests into testable specs with non-goals and acceptance criteria |
-| [`domain-modeling`](skills/domain-modeling/SKILL.md) | Workflow | Establish ubiquitous domain glossaries across bounded contexts and minimal three-gate ADRs |
-| [`implementation-planning`](skills/implementation-planning/SKILL.md) | Workflow | Turn a spec into small, testable, dependency-aware tasks with explicit file ownership |
-| [`autonomous-execution`](skills/autonomous-execution/SKILL.md) | Workflow | Execute approved plans with subagents, isolated workspaces, TDD gates, and a ledger |
-| [`systematic-debugging`](skills/systematic-debugging/SKILL.md) | Workflow | Reproduce, locate root cause, fix, and prove with a regression test |
-| [`test-driven-development`](skills/test-driven-development/SKILL.md) | Workflow | Red-green-refactor with behavior-focused tests |
-| [`code-review`](skills/code-review/SKILL.md) | Workflow | Request fresh-context read-only review and evaluate feedback with evidence |
-| [`delivery`](skills/delivery/SKILL.md) | Workflow | Verify, open a scoped PR, merge without bypass, and report evidence |
-| [`clean-code`](skills/clean-code/SKILL.md) | Workflow | Language-agnostic readability, boundaries, error handling, and refactoring |
-| [`technical-docs`](skills/technical-docs/SKILL.md) | Workflow | Design and audit user-facing docs, READMEs, learning paths, hand-written references, and doc checks |
-| [`skill-authoring`](skills/skill-authoring/SKILL.md) | Meta | Design, test, and integrate portable agent skills (Agent Skills standard) |
+| Skill | Category | Invocation | Purpose |
+|---|---|---|---|
+| [`frontend-design`](skills/frontend-design/SKILL.md) | Design & UI | Model / User | Distinctive, accessible web interface design, design systems, tokens, and WCAG 2.2 AA quality |
+| [`orchestration`](skills/orchestration/SKILL.md) | Workflow | Model / User | Route complex work across native subagents, workflows, and orchestrators without a plugin |
+| [`specification`](skills/specification/SKILL.md) | Workflow | Model / User | Turn ambiguous requests into testable specs with non-goals and acceptance criteria |
+| [`domain-modeling`](skills/domain-modeling/SKILL.md) | Workflow | Model / User | Establish ubiquitous domain glossaries across bounded contexts and minimal three-gate ADRs |
+| [`implementation-planning`](skills/implementation-planning/SKILL.md) | Workflow | Model / User | Turn a spec into small, testable, dependency-aware tasks with explicit file ownership |
+| [`autonomous-execution`](skills/autonomous-execution/SKILL.md) | Workflow | Model / User | Execute approved plans with subagents, isolated workspaces, TDD gates, and a ledger |
+| [`systematic-debugging`](skills/systematic-debugging/SKILL.md) | Workflow | Model / User | Reproduce, locate root cause, fix, and prove with a regression test |
+| [`test-driven-development`](skills/test-driven-development/SKILL.md) | Workflow | Model / User | Red-green-refactor with behavior-focused tests |
+| [`code-review`](skills/code-review/SKILL.md) | Workflow | Model / User | Request fresh-context read-only review and evaluate feedback with evidence |
+| [`delivery`](skills/delivery/SKILL.md) | Workflow | Model / User | Verify, open a scoped PR, merge without bypass, and report evidence |
+| [`clean-code`](skills/clean-code/SKILL.md) | Workflow | Model / User | Language-agnostic readability, boundaries, error handling, and refactoring |
+| [`technical-docs`](skills/technical-docs/SKILL.md) | Workflow | Model / User | Design and audit user-facing docs, READMEs, learning paths, hand-written references, and doc checks |
+| [`skill-authoring`](skills/skill-authoring/SKILL.md) | Meta | Model / User | Design, test, and integrate portable agent skills (Agent Skills standard) |
+| [`architecture-review`](skills/architecture-review/SKILL.md) | User-invoked | User only | Read-only churn-scoped structural survey outputting offline Markdown + Mermaid candidates |
+| [`retro`](skills/retro/SKILL.md) | User-invoked | User only | Propose-only post-session environment retrospective from concrete observed friction |
+| [`session-handoff`](skills/session-handoff/SKILL.md) | User-invoked | User only | Dated, commit-SHA-pinned, secret-redacted pointer-only cross-session / cross-harness handoff |
 
 ### `frontend-design`
 
@@ -433,10 +436,10 @@ skills-hub/
 │   ├── release_notes.py             # SemVer/changelog release notes
 │   └── release_checks.py            # required check-run gate
 ├── tests/                           # validator, installer, release, workflow tests
-└── skills/                          # 13 portable skills; see the Skills table
+└── skills/                          # 16 portable skills; see the Skills table
     ├── frontend-design/             # design references, assets, contrast script
     ├── orchestration/               # native subagent & workflow routing
-    └── ...                          # eleven workflow skills
+    └── ...                          # eleven workflow + three user-invoked skills
 ```
 
 ## Adding a skill
