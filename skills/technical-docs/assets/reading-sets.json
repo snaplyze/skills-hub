@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "base": "skills/technical-docs",
+  "budget_bytes": 12288,
+  "scope": {
+    "counted": [
+      "SKILL.md",
+      "references/**/*.md"
+    ],
+    "excluded": [
+      "LICENSE"
+    ],
+    "note": "Markdown instruction files count toward the reading budget (each set <= 12 KiB, well under the 32 KiB hard cap). Paths are relative to base."
+  },
+  "sets": {
+    "core": {
+      "limit_bytes": 12288,
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    "readme-audit": {
+      "limit_bytes": 12288,
+      "files": [
+        "SKILL.md",
+        "references/examples-and-checks.md",
+        "references/links-and-redirects.md",
+        "references/prose-and-format.md"
+      ]
+    },
+    "learn-and-guides": {
+      "limit_bytes": 12288,
+      "files": [
+        "SKILL.md",
+        "references/learn-graph.md",
+        "references/guides.md",
+        "references/prose-and-format.md"
+      ]
+    },
+    "reference-and-checks": {
+      "limit_bytes": 12288,
+      "files": [
+        "SKILL.md",
+        "references/reference-coverage.md",
+        "references/examples-and-checks.md",
+        "references/links-and-redirects.md"
+      ]
+    }
+  }
+}

@@ -25,6 +25,7 @@ WORKFLOW_SKILLS = frozenset(
         "skill-authoring",
         "orchestration",
         "domain-modeling",
+        "technical-docs",
     }
 )
 
@@ -105,6 +106,14 @@ TRIGGER_MATRIX = {
             "feature specifications",
             "code-level refactoring",
             "product documentation",
+        ),
+    },
+    "technical-docs": {
+        "positive": "design and audit user-facing application documentation with a quick start, learning path, how-to guides, hand-written reference docs, and deterministic documentation checks",
+        "negative_terms": (
+            "portable agent skills",
+            "feature specifications",
+            "domain glossaries",
         ),
     },
 }
@@ -328,17 +337,32 @@ def test_suite_trigger_matrix_and_cross_skill_isolation() -> None:
         (
             "turn an ambiguous feature request into a testable specification with outcomes and non-goals",
             "specification",
-            ("implementation-planning", "autonomous-execution", "domain-modeling"),
+            (
+                "implementation-planning",
+                "autonomous-execution",
+                "domain-modeling",
+                "technical-docs",
+            ),
         ),
         (
             "define ubiquitous domain terminology in a bounded-context glossary and record a minimal ADR",
             "domain-modeling",
-            ("specification", "clean-code", "skill-authoring"),
+            ("specification", "clean-code", "skill-authoring", "technical-docs"),
         ),
         (
             "code-level refactoring of domain naming and coupling across existing internal modules",
             "clean-code",
             ("domain-modeling", "frontend-design"),
+        ),
+        (
+            "write user-facing application documentation with a quick start and hand-written API reference",
+            "technical-docs",
+            ("skill-authoring", "specification", "domain-modeling"),
+        ),
+        (
+            "author a portable agent skill with trigger descriptions and pressure tests",
+            "skill-authoring",
+            ("technical-docs", "domain-modeling"),
         ),
     )
     for prompt, expected_winner, competitors in adversarial_cases:
@@ -914,3 +938,87 @@ def test_aud64_domain_modeling_skill() -> None:
 
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "`domain-modeling`" in notices
+
+
+def test_aud65_technical_docs_skill() -> None:
+    import json
+
+    td_dir = SKILLS / "technical-docs"
+    assert (td_dir / "SKILL.md").is_file()
+    assert (td_dir / "LICENSE").is_file()
+    expected_refs = (
+        "learn-graph.md",
+        "guides.md",
+        "reference-coverage.md",
+        "examples-and-checks.md",
+        "links-and-redirects.md",
+        "prose-and-format.md",
+    )
+    for name in expected_refs:
+        assert (td_dir / "references" / name).is_file(), name
+    manifest_path = td_dir / "assets" / "reading-sets.json"
+    assert manifest_path.is_file()
+
+    text = skill_text("technical-docs")
+    fm = frontmatter(text)
+    assert "disable-model-invocation" not in fm or fm["disable-model-invocation"] is False
+    body_cf = skill_body(text).casefold()
+    for name in expected_refs:
+        assert f"references/{name}" in body_cf, f"technical-docs SKILL.md missing routing to {name}"
+    for marker in (
+        "quick start",
+        "lightweight readme",
+        "zero forward mentions",
+        "bidirectional export coverage",
+        "not_tested",
+        "untrusted data",
+        "credentials",
+        "without echoing raw values",
+        "`domain-modeling`",
+        "`skill-authoring`",
+        "`code-review`",
+        "`delivery`",
+    ):
+        assert marker in body_cf, f"technical-docs SKILL.md body missing {marker!r}"
+
+    # Verify size budgets: total non-LICENSE skill files <= 15 KiB, every reading set <= 12 KiB.
+    total_bytes = sum(
+        p.stat().st_size for p in td_dir.rglob("*") if p.is_file() and p.name != "LICENSE"
+    )
+    assert total_bytes <= 15_360, f"technical-docs exceeds 15 KiB total: {total_bytes} B"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for set_name, spec in manifest["sets"].items():
+        files = spec["files"] if isinstance(spec, dict) else spec
+        set_bytes = sum((td_dir / f).stat().st_size for f in files)
+        assert set_bytes <= 12_288, f"reading set {set_name} exceeds 12 KiB: {set_bytes} B"
+
+    # Key reference invariants.
+    assert (
+        "forward mention"
+        in (td_dir / "references" / "learn-graph.md").read_text(encoding="utf-8").casefold()
+    )
+    guides_cf = (td_dir / "references" / "guides.md").read_text(encoding="utf-8").casefold()
+    for marker in ("prerequisites", "verification", "roll back", "warning callout"):
+        assert marker in guides_cf, f"guides.md missing {marker!r}"
+    assert (
+        "bidirectional"
+        in (td_dir / "references" / "reference-coverage.md").read_text(encoding="utf-8").casefold()
+    )
+    checks_cf = (
+        (td_dir / "references" / "examples-and-checks.md").read_text(encoding="utf-8").casefold()
+    )
+    for marker in ("compiled", "bidirectional", "cross-link", "anchor", "redirect"):
+        assert marker in checks_cf, f"examples-and-checks.md missing {marker!r}"
+    links_cf = (
+        (td_dir / "references" / "links-and-redirects.md").read_text(encoding="utf-8").casefold()
+    )
+    for marker in ("redirect chains", "#heading-anchor", "archived landing"):
+        assert marker in links_cf, f"links-and-redirects.md missing {marker!r}"
+    prose_cf = (
+        (td_dir / "references" / "prose-and-format.md").read_text(encoding="utf-8").casefold()
+    )
+    for marker in ("prose", "list", "table", "callout", "code"):
+        assert marker in prose_cf, f"prose-and-format.md missing {marker!r}"
+
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert "`technical-docs`" in notices
