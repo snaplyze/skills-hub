@@ -16,9 +16,9 @@ registry for the agent workflow skills below.
 The `specification`, `domain-modeling`, `implementation-planning`,
 `autonomous-execution`, `systematic-debugging`, `test-driven-development`,
 `code-review`, `delivery`, `clean-code`, `technical-docs`, `skill-authoring`,
-and `orchestration` skills are original synthesis; no upstream text is
-reproduced wholesale, although short standard phrases may coincide. They are
-informed by:
+`orchestration`, `architecture-review`, `retro`, and `session-handoff` skills
+are original synthesis; no upstream text is reproduced wholesale, although
+short standard phrases may coincide. They are informed by:
 
 - [obra/superpowers](https://github.com/obra/superpowers) — MIT, copyright
   Jesse Vincent;
@@ -51,9 +51,11 @@ informed by:
   reviews, deep-module refactoring, expand–contract planning, dynamic frontier
   execution, primary-source merge-conflict resolution, PR Merge Danger /
   before-after evidence framing, ubiquitous domain modeling (glossaries and
-  three-gate ADRs), and technical documentation architecture (Learn DAG,
+  three-gate ADRs), technical documentation architecture (Learn DAG,
   hand-written references, deterministic doc checks, and format-choice
-  heuristics). Synthesized in original prose only; no upstream text or scripts
+  heuristics), and user-invoked utilities (read-only churn-scoped architecture
+  reviews, propose-only session retrospectives, and dated/redacted session
+  handoffs). Synthesized in original prose only; no upstream text or scripts
   are reproduced;
 - [humanlayer/skills](https://github.com/humanlayer/skills) — MIT; conceptual
   inspiration for optional compact visual PR summaries in `delivery`.

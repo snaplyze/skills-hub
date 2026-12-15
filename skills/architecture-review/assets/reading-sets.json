@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "base": "skills/architecture-review",
+  "budget_bytes": 32768,
+  "scope": {
+    "counted": [
+      "SKILL.md",
+      "references/**/*.md"
+    ],
+    "excluded": [
+      "LICENSE"
+    ],
+    "note": "Markdown instruction files count toward the 32 KiB reading budget. Paths are relative to base."
+  },
+  "sets": {
+    "core": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    "deepening": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/deepening.md"
+      ]
+    },
+    "design-it-twice": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/design-it-twice.md"
+      ]
+    },
+    "full": {
+      "limit_bytes": 32768,
+      "files": [
+        "SKILL.md",
+        "references/deepening.md",
+        "references/design-it-twice.md"
+      ]
+    }
+  }
+}

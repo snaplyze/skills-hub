@@ -29,6 +29,14 @@ WORKFLOW_SKILLS = frozenset(
     }
 )
 
+USER_INVOKED_SKILLS = frozenset(
+    {
+        "architecture-review",
+        "retro",
+        "session-handoff",
+    }
+)
+
 ALL_SKILLS = tuple(
     sorted(
         path.name for path in SKILLS.iterdir() if path.is_dir() and (path / "SKILL.md").is_file()
@@ -188,7 +196,7 @@ def test_suite_skills_and_frontmatter() -> None:
     skill_dirs = sorted(path.name for path in SKILLS.iterdir() if path.is_dir())
     assert skill_dirs == list(ALL_SKILLS), "every directory under skills/ must contain SKILL.md"
     discovered = set(ALL_SKILLS)
-    assert discovered >= WORKFLOW_SKILLS | {"frontend-design"}
+    assert discovered >= WORKFLOW_SKILLS | USER_INVOKED_SKILLS | {"frontend-design"}
     for skill_id in ALL_SKILLS:
         data = frontmatter(skill_text(skill_id))
         assert data["name"] == skill_id
@@ -196,6 +204,17 @@ def test_suite_skills_and_frontmatter() -> None:
         assert data["license"] == "MIT"
         description = data["description"]
         assert 40 <= len(description) <= 1024
+        if skill_id in USER_INVOKED_SKILLS:
+            assert data.get("disable-model-invocation") is True, (
+                f"{skill_id} must set disable-model-invocation: true"
+            )
+            assert len(description) <= 280, (
+                f"user-invoked {skill_id} description should stay concise (<= 280 chars)"
+            )
+        else:
+            assert data.get("disable-model-invocation") is not True, (
+                f"model-invoked {skill_id} must not disable model invocation"
+            )
         if skill_id in WORKFLOW_SKILLS:
             assert any(
                 phrase in description
@@ -285,10 +304,15 @@ def test_antigravity_orchestration_contract() -> None:
 
 
 def test_suite_trigger_matrix_and_cross_skill_isolation() -> None:
-    assert set(TRIGGER_MATRIX) == set(ALL_SKILLS)
+    model_invoked = set(ALL_SKILLS) - USER_INVOKED_SKILLS
+    assert set(TRIGGER_MATRIX) == model_invoked
     descriptions = {
-        skill_id: frontmatter(skill_text(skill_id))["description"] for skill_id in ALL_SKILLS
+        skill_id: frontmatter(skill_text(skill_id))["description"] for skill_id in model_invoked
     }
+    for skill_id in USER_INVOKED_SKILLS:
+        data = frontmatter(skill_text(skill_id))
+        assert data.get("disable-model-invocation") is True, skill_id
+        assert "not for" in data["description"].casefold(), skill_id
     for skill_id, matrix in TRIGGER_MATRIX.items():
         description_cf = descriptions[skill_id].casefold()
         assert "not for" in description_cf, skill_id
@@ -1022,3 +1046,113 @@ def test_aud65_technical_docs_skill() -> None:
 
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "`technical-docs`" in notices
+
+
+def test_aud66_user_invoked_skills() -> None:
+    import json
+
+    # 1. architecture-review: user-invoked, read-only churn-scoped offline Markdown+Mermaid survey,
+    # stops cleanly at ranked candidates (Strong / Worth exploring / Speculative), zero CDN.
+    ar_dir = SKILLS / "architecture-review"
+    for rel in (
+        "SKILL.md",
+        "LICENSE",
+        "references/deepening.md",
+        "references/design-it-twice.md",
+        "assets/reading-sets.json",
+    ):
+        assert (ar_dir / rel).is_file(), rel
+    ar_text = skill_text("architecture-review")
+    assert frontmatter(ar_text).get("disable-model-invocation") is True
+    ar_body = skill_body(ar_text).casefold()
+    for marker in (
+        "read-only",
+        "git log",
+        "mermaid",
+        "strong",
+        "worth exploring",
+        "speculative",
+        "hard stopping bound",
+        "never edit",
+        "never echo secrets",
+        "references/deepening.md",
+        "references/design-it-twice.md",
+        "untrusted data",
+        "`clean-code`",
+        "`implementation-planning`",
+    ):
+        assert marker in ar_body, f"architecture-review body missing {marker!r}"
+    for md in ar_dir.rglob("*.md"):
+        content_cf = md.read_text(encoding="utf-8").casefold()
+        for forbidden_offline in ("http://", "https://", "<script", "cdn.", "unpkg.com"):
+            assert forbidden_offline not in content_cf, (md, forbidden_offline)
+    deep_cf = (ar_dir / "references" / "deepening.md").read_text(encoding="utf-8").casefold()
+    for marker in ("deletion test", "2 adapters", "replace, don't layer", "mega-barrel"):
+        assert marker in deep_cf, f"deepening.md missing {marker!r}"
+    dit_cf = (ar_dir / "references" / "design-it-twice.md").read_text(encoding="utf-8").casefold()
+    for marker in ("option a", "option b", "tradeoff", "misuse"):
+        assert marker in dit_cf, f"design-it-twice.md missing {marker!r}"
+    ar_manifest = json.loads((ar_dir / "assets" / "reading-sets.json").read_text(encoding="utf-8"))
+    for set_name, spec in ar_manifest["sets"].items():
+        files = spec["files"] if isinstance(spec, dict) else spec
+        assert sum((ar_dir / f).stat().st_size for f in files) <= 32_768, set_name
+
+    # 2. retro: user-invoked, propose-only post-session retrospective citing concrete friction,
+    # mechanical -> CI/lint vs judgement -> reviewer standards, navigation pointers, pruning.
+    retro_dir = SKILLS / "retro"
+    assert (retro_dir / "SKILL.md").is_file()
+    assert (retro_dir / "LICENSE").is_file()
+    retro_text = skill_text("retro")
+    assert frontmatter(retro_text).get("disable-model-invocation") is True
+    retro_body = skill_body(retro_text).casefold()
+    for marker in (
+        "propose-only",
+        "concrete",
+        "mechanical",
+        "judgement",
+        "pointer",
+        "pruning",
+        "confirmation",
+        "never modify",
+        "redact",
+        "user-global",
+        "untrusted data",
+    ):
+        assert marker in retro_body, f"retro body missing {marker!r}"
+
+    # 3. session-handoff: user-invoked, harness-portable dated/SHA-pinned/redacted pointer-only
+    # handoff with verified-vs-assumed split, staleness warning, and non-volatile path.
+    sh_dir = SKILLS / "session-handoff"
+    assert (sh_dir / "SKILL.md").is_file()
+    assert (sh_dir / "LICENSE").is_file()
+    sh_text = skill_text("session-handoff")
+    assert frontmatter(sh_text).get("disable-model-invocation") is True
+    sh_body = skill_body(sh_text)
+    sh_body_cf = sh_body.casefold()
+    assert "<REDACTED>" in sh_body
+    for marker in (
+        "commit sha",
+        "staleness",
+        "verified",
+        "assumed",
+        "pointer-only",
+        "/tmp",
+        "non-volatile",
+        "untrusted data",
+    ):
+        assert marker in sh_body_cf, f"session-handoff body missing {marker!r}"
+
+    # 4. Two Loads DAG invariant: no other skill programmatically invokes a user-invoked skill.
+    for other_id in ALL_SKILLS:
+        other_text = skill_text(other_id)
+        for uid in USER_INVOKED_SKILLS:
+            if other_id == uid:
+                continue
+            assert f"`{uid}`" not in other_text and f"/{uid}" not in other_text, (
+                f"{other_id} must not invoke user-invoked skill {uid}"
+            )
+
+    # 5. THIRD_PARTY_NOTICES.md attributes all 3 new user-invoked skills.
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for skill_id in ("architecture-review", "retro", "session-handoff"):
+        assert f"`{skill_id}`" in notices, skill_id
