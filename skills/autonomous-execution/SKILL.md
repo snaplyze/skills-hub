@@ -25,13 +25,14 @@ The ledger is the recovery map, not a progress essay. Keep one row or block per 
 
 ```text
 Plan: docs/plans/2026-11-16-feature.md
+Updated: <YYYY-MM-DD> · SHA: <HEAD commit>
 Task: T2 — add validation
 Owner / Session: main | <subagent id>
 BASE: <commit before the task>
 Status: in_progress | done | blocked
 Files: <owned paths>
 Commands: <command> -> <expected> -> <actual>
-Evidence: <test/build output summary>
+Evidence: <verified vs assumed summary + test/build output>
 Ruling: <decision + why + cost if wrong>
 Deferred: <minor/P2 items forwarded to final review>
 Next: T3
@@ -48,14 +49,14 @@ Keep `docs/plans/<plan-basename>.progress.md` ignored locally (for example in `.
 3. **Protect ownership.** One writer per file. Parallel tasks must touch disjoint files or use isolated workspaces; shared files are sequential.
 4. **Write the failing test first.** Run it and capture the failure. Use `test-driven-development` for the red-green-refactor loop.
 5. **Make the smallest coherent change.** Do not add unrelated cleanup or speculative abstractions.
-6. **Run the narrow check, then the affected checks.** Add the full project check before declaring the task complete.
+6. **Run the fast inner loop, then affected and full checks.** Iterate on a fast **inner loop** (focused typecheck/lint + single targeted test), then run affected tests and the full project check before declaring the task complete.
 7. **Review the diff.** Remove dead code, debug output, generated artifacts, and secrets. When scanning diffs for secrets, report file paths or `file:line` only (for example `--name-only`) and never echo matched secret values into terminal output or transcripts. Check scope.
 8. **Commit the task and append the ledger line in the same turn.** Commit only the task's files (plus the ledger only if the repository intentionally tracks it; otherwise keep the ledger gitignored so `git status --short` stays clean for review); keep the message focused.
 9. **Update the ledger.** Record status, commands, evidence, and the next task. Continue without asking permission between planned tasks.
 
 ## Task briefs
 
-A subagent gets one self-contained task brief, not the whole plan: role, goal, plan task, relevant files/interfaces, explicit write ownership bounded to the repository/worktree root (or `read-only`), workspace mode (`inherit` | `share` | `branch`), acceptance, constraints, expected output, verification command, stop condition, and any prior `Ruling:` that affects this task. Put it in the dispatch prompt or a temporary file; it is not repository state. The main session owns the plan, cross-task interfaces, user interaction, Git, publication, and final acceptance. Strip Step 5 commit instructions from `inherit`-workspace briefs so the parent commits; for `branch`/`share` isolated workspaces, either land uncommitted edits from the isolated workspace before cleanup or explicitly authorize local-only commits on the child's isolated branch (never push, merge, or touch the base branch).
+A subagent gets one self-contained task brief, not the whole plan: role, goal, plan task, relevant files/interfaces, explicit write ownership bounded to the repository/worktree root (or `read-only`), workspace mode (`inherit` | `share` | `branch`), acceptance, constraints, expected output, verification command, stop condition, and any prior `Ruling:` that affects this task. Put it in the dispatch prompt or a temporary file; it is not repository state. The main session owns the plan, cross-task interfaces, user interaction, Git, publication, and final acceptance. Strip Step 5 commit instructions from `inherit`-workspace briefs so the parent commits; for `branch`/`share` isolated workspaces, either land uncommitted edits from the isolated workspace before cleanup or explicitly authorize local-only commits on the child's isolated branch (never push, open/merge PRs, or touch the base branch).
 
 ## Rulings and recovery
 
@@ -68,11 +69,11 @@ Use a 3-strike protocol:
 3. rethink the assumption and record the attempt;
 4. after three failures, stop and report the blocker with evidence.
 
-After every two broad reads or searches, write the useful findings to the ledger or plan. Long tool output goes to a file; read the tail, not the whole dump.
+After every two broad reads or searches, write the useful findings to the ledger or plan — pin each recovery note with the **date and commit SHA** and tag claims **`verified` vs `assumed`** so resumed sessions catch staleness immediately. Redirect verbose tool or test output to an OS **temp directory** outside the working copy and read only the tail, never cluttering the repository tree.
 
 ## Isolation
 
-Check whether the workspace is already isolated before creating anything. Use the current checkout by default; create an isolated workspace or worktree only when the task needs a clean branch alongside other work and the project/user permits it. Prefer Antigravity's native workspace isolation (`workspace: "branch"` for an isolated branched/cloned workspace or `"share"` for a new working copy sharing underlying repository storage on `invoke_subagent` or `run_workflow`)—or the active harness's native equivalents. Always land or merge changes from a `branch`/`share` workspace before terminating the subagent (`manage_subagents` permanently deletes isolated workspaces when killing a subagent). If using manual `git worktree`, verify the branch/base, do not copy ignored directories such as `node_modules` or caches, check ignore rules before adding files, `cd` to the main repository root before removing, and remove only your own clean worktree at the end without forcing removal of uncommitted work.
+Check whether the workspace is already isolated before creating anything. Use the current checkout by default; create an isolated workspace or worktree only when the task needs a clean branch alongside other work and the project/user permits it. Prefer Antigravity's native workspace isolation (`workspace: "branch"` for an isolated branched/cloned workspace or `"share"` for a new working copy sharing underlying repository storage on `invoke_subagent` or `run_workflow`)—or the active harness's native equivalents. Always land or merge changes from a `branch`/`share` workspace before terminating the subagent (`manage_subagents` permanently deletes isolated workspaces when killing a subagent). If using manual `git worktree`, verify the branch/base, do not copy ignored directories such as `node_modules` or caches, watch for **worktree hazards** (missing gitignored fixtures, local databases, or local env files; and shared `refs/stash` across linked worktrees — never rely on `git stash` in parallel worktrees), check ignore rules before adding files, `cd` to the main repository root before removing, and remove only your own clean worktree at the end without forcing removal of uncommitted work.
 
 ## Review gate
 
@@ -90,9 +91,9 @@ Before delivery, send the whole BASE..HEAD diff, plan acceptance map, deferred m
 
 Use the Task briefs schema above for every subagent dispatch. Subagents (`invoke_subagent`) and dynamic workflows (`run_workflow`)—or the active harness's native equivalents—run asynchronously in the background and return immediately: continue only disjoint safe work or end the turn and wait for reactive wakeup notifications — never poll in a loop, shell-sleep, or touch a running child's files. Subagents cannot negotiate scope directly with the user; instruct them to stop and return blockers to the main session. Continue an idle child's retained context with `send_message(Recipient=conversationId, ...)` for follow-ups on the same brief or delta; launch a fresh `invoke_subagent` when independent context is needed. For large uniform fan-outs or staged pipelines with structured JSON outputs, prefer `run_workflow`. Subagents do not own the goal, Git/publication, or the ledger. Do not let two agents write the same file. When results return, inspect the diff and rerun the relevant checks rather than trusting the report.
 
-Use parallelism only for independent work: separate files, separate investigations, separate test failures. Do not parallelize a design decision, a shared refactor, or a sequence with a hidden dependency. Between long milestones, suggest `/compact` if context pressure grows — recover cleanly from the plan file and ledger.
+Use parallelism only for independent work: separate files, separate investigations, separate test failures. Before fanning out parallel implementers, run **upfront read-only exploration** once so all writers share one verified map of seams and conventions. Dispatch tasks dynamically along the dependency **frontier** as upstream tasks complete (rather than stalling for artificial full-wave barriers) while serializing shared files. Do not parallelize a design decision, a shared refactor, or a sequence with a hidden dependency. Between long milestones, suggest `/compact` if context pressure grows — recover cleanly from the plan file and ledger.
 
-For parallel branches or worktrees, designate one integration branch and one merge owner. Merge task branches in dependency order, resolve conflicts at the integration branch, and run the full suite on the merged result. Never let two agents resolve the same conflict. Land changes before killing `share`/`branch` subagents, and remove only clean manual worktrees created for the task; keep unmerged work.
+For parallel branches or worktrees, designate one integration branch and one merge owner. Have each implementer (when authorized for local-only Git ops on its isolated branch) **self-sync** onto the latest integration tip (or let the merge owner integrate in dependency order), resolve conflicts at the integration branch, and run the full suite on the merged result. Never let two agents resolve the same conflict. Land changes before killing `share`/`branch` subagents, and remove only clean manual worktrees created for the task; keep unmerged work.
 
 ## Stop conditions
 

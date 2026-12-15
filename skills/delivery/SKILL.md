@@ -37,7 +37,7 @@ Use PASS, FAIL, or NOT_TESTED. A local check does not replace a required CI chec
 
 ## PR content
 
-Include: goal, issue link, what changed, why, tests and evidence, rulings made (with cost if wrong, if any), risks, compatibility, rollback, and anything intentionally not done. Keep the PR focused. Do not mix unrelated refactors. Use the repository's template when present.
+Include: goal, issue link, what changed, why, **Before/After evidence** matched to risk tier (failing-to-passing test/command output, rendered screenshots for UI, or measured benchmark delta; never claim a weaker tier proves a higher one), a **Merge Danger** assessment (classify **one-way** vs **two-way** door plus **blast radius** for users, data, and rollback), an optional compact **visual PR summary** (short ASCII or Mermaid diagram when structural or state-flow changes help reviewers orient quickly), rulings made (with cost if wrong, if any), compatibility, rollback, and anything intentionally not done. Keep the PR focused. Do not mix unrelated refactors. Use the repository's template when present.
 
 ## Integration choice
 
@@ -52,7 +52,7 @@ Discard is allowed only after an explicit request and confirmation. Do not choos
 ## Merge gate
 
 - The head commit is the one tested.
-- The diff is reviewed and conflicts are resolved.
+- The diff is reviewed and conflicts are resolved. Resolve merge conflicts from **primary sources** (inspect both sides' originating commits or PRs to preserve intent) — never apply blind `--ours` or `--theirs`, and re-run affected tests before committing the resolution.
 - Required checks, reviews, and conversations are satisfied.
 - No admin bypass, force push, or self-approval is used to get around a protection.
 - Merge method matches the repository policy.
@@ -67,7 +67,7 @@ After merge, fetch the base branch, confirm the merge/squash commit, and inspect
 
 ## Change summary
 
-Report: files changed; what was intentionally not touched; commands and results; reviewed-by (or self-review); rulings made (with cost if wrong, if any); risks; NOT_TESTED items; PR and merge commit; tracker items closed. Keep it concise and evidence-based.
+Report: files changed; what was intentionally not touched; commands and results; reviewed-by (or self-review); rulings made (with cost if wrong, if any); risks; NOT_TESTED items; **Friction / environment follow-ups** (tool, test, or workflow snags noticed during delivery without changing scope); PR and merge commit; tracker items closed. Keep it concise and evidence-based.
 
 ## Cleanup
 

@@ -44,9 +44,15 @@ short standard phrases may coincide. They are informed by:
   2026 Matt Pocock (reviewed commit `665a2d04a818b88e57e5f535f958794134857c25`);
   conceptual inspiration for agent-authoring mechanics (Two Loads, context
   pointers, disclosure and pruning heuristics), design-tree interview dynamics,
-  external stakeholder questionnaires, feedback-loop debugging, and
-  phase-boundary context routing. Synthesized in original prose only; no
-  upstream text or scripts are reproduced.
+  external stakeholder questionnaires, feedback-loop debugging,
+  phase-boundary context routing, seam-first TDD anti-patterns, two-axis
+  reviews, deep-module refactoring, expand–contract planning, dynamic frontier
+  execution, primary-source merge-conflict resolution, and PR Merge Danger /
+  before-after evidence framing. Synthesized in original prose only; no
+  upstream text or scripts are reproduced;
+- [humanlayer/skills](https://github.com/humanlayer/skills) — MIT; conceptual
+  inspiration for optional compact visual PR summaries in `delivery`.
+  Synthesized in original prose only; no upstream text is reproduced.
 
 The workflow skills deliberately avoid hooks, plugins, and session bootstrap;
 their ideas are expressed in new Markdown and tested as portable Agent Skills
