@@ -15,7 +15,13 @@ concurrency:
 jobs:
   external-links:
     name: external-links
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ fromJSON(
+      (github.event_name == 'schedule' ||
+      (github.actor == github.repository_owner &&
+      github.event_name == 'workflow_dispatch'))
+      && '"ci-linux"'
+      || '"ubuntu-24.04"') }}
     timeout-minutes: 15
     steps:
       - name: Checkout

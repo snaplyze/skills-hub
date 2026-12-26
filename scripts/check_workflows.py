@@ -9,7 +9,9 @@ Policy enforced for every file in ``.github/workflows/``:
 * every ``uses:`` reference is pinned to a full 40-character commit SHA with
   valid owner/repo/subpath segments (no ``.`` or ``..``);
 * every standard job declares a pinned GitHub-hosted ``runs-on`` runner (no
-  ``self-hosted`` or ``*-latest``), a bounded unquoted base-10 integer
+  ``self-hosted`` or ``*-latest``), except the exact allowlisted owner-only
+  GARM ``ci-linux`` fallback expressions in ``ci.yml``, ``secret-scan.yml``,
+  and ``link-audit.yml``, a bounded unquoted base-10 integer
   ``timeout-minutes`` (1..360), and non-empty ``steps`` without ``${{ ... }}``
   in ``run:``;
 * every ``actions/checkout`` step (case-insensitive, including any subpath)
@@ -67,6 +69,24 @@ REQUIRED_WORKFLOWS = frozenset(
 OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 ACTION_SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$")
 PINNED_HOSTED_RUNNER_RE = re.compile(r"^(?:ubuntu|macos|windows)-[0-9][A-Za-z0-9.-]*$")
+_OWNER_GARM_FALLBACK_EXPR = (
+    "${{ fromJSON( (github.actor == github.repository_owner && "
+    "(github.event_name == 'push' || github.event_name == 'workflow_dispatch' || "
+    "(github.event.pull_request.user.login == github.repository_owner && "
+    "github.event.pull_request.head.repo.full_name == github.repository))) "
+    "&& '\"ci-linux\"' || '\"ubuntu-24.04\"') }}"
+)
+_SCHEDULED_GARM_FALLBACK_EXPR = (
+    "${{ fromJSON( (github.event_name == 'schedule' || "
+    "(github.actor == github.repository_owner && "
+    "github.event_name == 'workflow_dispatch')) "
+    "&& '\"ci-linux\"' || '\"ubuntu-24.04\"') }}"
+)
+TRUSTED_GARM_WORKFLOW_RUNNERS: dict[str, str] = {
+    ".github/workflows/ci.yml": _OWNER_GARM_FALLBACK_EXPR,
+    ".github/workflows/secret-scan.yml": _OWNER_GARM_FALLBACK_EXPR,
+    ".github/workflows/link-audit.yml": _SCHEDULED_GARM_FALLBACK_EXPR,
+}
 BASE10_POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
 EXPRESSION_RE = re.compile(r"\$\{\{")
 VALID_PERMISSIONS = frozenset(
@@ -431,6 +451,9 @@ def check_runs_on(
     lower = value.lower()
     if "self-hosted" in lower:
         add(errors, relative, runs_on[1], "self-hosted runners are not allowed by current policy")
+        return
+    trusted_expr = TRUSTED_GARM_WORKFLOW_RUNNERS.get(relative)
+    if trusted_expr is not None and " ".join(value.split()) == trusted_expr:
         return
     if not PINNED_HOSTED_RUNNER_RE.fullmatch(lower) or lower.endswith("-latest"):
         add(
