@@ -516,7 +516,9 @@ def test_unpinned_or_self_hosted_runner_fails(tmp_path: Path, runner: str, needl
     assert any(needle in msg for _, _, msg in errors)
 
 
-def test_allowlisted_garm_fallback_runner_is_restricted_to_trusted_workflows(tmp_path: Path) -> None:
+def test_allowlisted_garm_fallback_runner_is_restricted_to_trusted_workflows(
+    tmp_path: Path,
+) -> None:
     owner_expr = check_workflows.TRUSTED_GARM_WORKFLOW_RUNNERS[".github/workflows/ci.yml"]
     scheduled_expr = check_workflows.TRUSTED_GARM_WORKFLOW_RUNNERS[
         ".github/workflows/link-audit.yml"
