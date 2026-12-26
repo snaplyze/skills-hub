@@ -22,6 +22,17 @@ Please open an issue or a discussion before a large new skill so the scope can b
 - AI-assisted drafts are fine, provided you verify every cited file path, line number, and command output locally before posting and remove speculation.
 - Never paste secrets, private URLs, personal data, or unredacted logs into public issues or pull requests.
 
+## Task tracking
+
+[GitHub Issues](https://github.com/snaplyze/skills-hub/issues) is the single source of tasks, plans, audits, coverage matrices, roadmaps, queues, hypotheses, ideas, and progress. Do not add local plan, audit, TODO, roadmap, ledger, or journal files to the repository; keep only durable structural facts, commands, architecture, and release procedures in the documentation tree.
+
+- Use the issue templates and native tracker features: issue types `Task`, `Bug`, and `Feature`; milestones for stages; sub-issues (`--parent`) for decomposition; `blocked-by`/`blocking` or a body line for dependencies; checklists for subtasks.
+- Existing labels are the repository's configured set (for example `bug`, `documentation`, `enhancement`, `question`, `security`, `dependencies`, `skill`, `installer`, `frontend-design`, `antigravity`, `opencode`, `workflow-skills`). There are no dedicated priority, `idea`, `hypothesis`, or `blocked` labels, so record `Type:` (`idea`/`hypothesis`/task), `Priority:` (`P0`–`P3`), and `Status:` in the issue title or body (for example `[Hypothesis] ...`, `[Idea] ...`). Do not create or change labels or other repository settings without the maintainer.
+- Make each issue self-contained: source (for removed historical files use `git show <sha>:<path>`), evidence, boundaries ("do not touch"), verifiable acceptance, dependencies, and current state (status, commands/results, failed attempts, `BLOCKED` reason, PR/SHA).
+- Search open and closed issues before creating a new one; create issues one at a time and do not mention people in issue or PR bodies. Report security vulnerabilities privately via [SECURITY.md](SECURITY.md), not in public issues.
+- Closing milestones or applying labels does not trigger a release or deployment. Releases are manual `workflow_dispatch` runs from `main` with a signed tag; see [docs/release-process.md](docs/release-process.md).
+- Completed history stays in Git and can be read with `git show <sha>:<path>`; the removal of the legacy local plans and audits is anchored at `94af0930a3236b60232ed4237a3e00165a7d9426`.
+
 ## Development setup
 
 Requirements:
@@ -119,7 +130,7 @@ Keep commits focused. Squash merge is the only enabled merge method.
 
 1. Fork the repository and create a branch from `main`.
 2. Make the change and run `make check`.
-3. Open a pull request with a clear summary and test evidence.
+3. Open a pull request with a clear summary, linked tracker issue (when applicable), and test evidence. Keep plans, audits, and progress in the tracker, not in the PR as new repository files.
 4. Address review comments and keep the branch up to date.
 5. A maintainer merges with squash.
 
