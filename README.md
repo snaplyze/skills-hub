@@ -109,7 +109,7 @@ flowchart LR
     TDD -. gates .-> E
 ```
 
-No hooks, plugin bootstrap, or session injection are required. Trigger quality comes from each skill description and explicit routing. Project plans live in `docs/plans/`; long runs keep a `progress.md` ledger beside the plan, not in a tool-owned hidden directory. `skill-authoring` is the meta-skill for extending and evaluating the suite.
+No hooks, plugin bootstrap, or session injection are required. Trigger quality comes from each skill description and explicit routing. The workflow skills are tracker-agnostic; when a target project has no issue tracker, `implementation-planning` saves project-local plans and long runs keep a progress ledger beside the plan, not in a tool-owned hidden directory. This repository itself tracks all tasks, plans, audits, hypotheses, and ideas in [GitHub Issues](https://github.com/snaplyze/skills-hub/issues) and keeps no local plan or audit files. `skill-authoring` is the meta-skill for extending and evaluating the suite.
 
 ## Orchestration
 
@@ -405,9 +405,8 @@ Security features enabled:
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Attribution and upstream license registry (`sources.md` pointer + workflow skills) |
 | [`CHANGELOG.md`](CHANGELOG.md) | Keep a Changelog release history |
 | [`AGENTS.md`](AGENTS.md) | Agent-facing repository facts and guardrails (Russian) |
-| [`docs/plan.md`](docs/plan.md) | Owner-facing stage, audit, and roadmap registry (Russian) |
+| [GitHub Issues](https://github.com/snaplyze/skills-hub/issues) | Single source for tasks, plans, audits, hypotheses, ideas, and progress |
 | [`docs/out-of-scope.md`](docs/out-of-scope.md) | Decided architectural non-goals registry and revisit triggers |
-| [`docs/audits/2026-12-14-mattpocock-skills-review.md`](docs/audits/2026-12-14-mattpocock-skills-review.md) | Upstream review and adoption matrix for `mattpocock/skills` (`665a2d0`, MIT) |
 
 ## Repository layout
 
@@ -430,10 +429,7 @@ skills-hub/
 ├── requirements-dev.txt             # hash-locked Python development tools
 ├── .github/                         # CI, security, issue/PR templates
 ├── docs/
-│   ├── audits/                      # upstream skill and repository audit references
 │   ├── out-of-scope.md              # decided architectural non-goals registry
-│   ├── plan.md                      # audit and stage registry
-│   ├── plans/                       # project-local task plans and ledgers
 │   ├── antigravity-orchestration.md # native Antigravity orchestration guide
 │   ├── opencode-orchestration.md    # native OpenCode routing architecture
 │   ├── release-process.md           # release gate and owner setup
@@ -469,6 +465,8 @@ skills-hub/
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Tasks, plans, audits, hypotheses, matrices, and roadmaps are tracked only in [GitHub Issues](https://github.com/snaplyze/skills-hub/issues); do not add local plan, audit, TODO, roadmap, or ledger files to the repository. Durable facts, commands, architecture, and release procedures live in the structural documentation listed above.
 
 ## Security
 

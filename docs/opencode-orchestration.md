@@ -80,4 +80,4 @@ approve on my behalf.
 - `tests/test_skill_suite.py` checks the unified routing contract, absence of OpenCode-only prose in `skills/`, and doc test-path references.
 - `make check` runs the full repository suite.
 
-See [the plan](plan.md) for the task record and [the workflow skills](../skills/orchestration/SKILL.md) for the operational instructions.
+See [the issue tracker](https://github.com/snaplyze/skills-hub/issues) for the task record and [the workflow skills](../skills/orchestration/SKILL.md) for the operational instructions.

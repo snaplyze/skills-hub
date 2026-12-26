@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please describe the problem before the solution. Large new skills should be discussed before implementation.
+        Please describe the problem before the solution. Large new skills should be discussed before implementation. This issue is the single tracker record; plans, audits, and progress belong in GitHub Issues, not in local repository files.
 
   - type: dropdown
     id: type
@@ -22,6 +22,19 @@ body:
         - Other
     validations:
       required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: How urgent is this request? Maintainers may adjust it.
+      options:
+        - P0 — Critical
+        - P1 — High
+        - P2 — Medium
+        - P3 — Low
+    validations:
+      required: false
 
   - type: input
     id: harness
@@ -73,6 +86,14 @@ body:
       required: false
 
   - type: textarea
+    id: acceptance
+    attributes:
+      label: Verifiable acceptance criteria
+      description: How will maintainers know this is done? Include commands, tests, or evidence where possible.
+    validations:
+      required: false
+
+  - type: textarea
     id: context
     attributes:
       label: Additional context
@@ -88,4 +109,6 @@ body:
         - label: I searched existing issues and discussions.
           required: true
         - label: This request is about the repository, not a general support question.
+          required: true
+        - label: I did not add local plan, audit, TODO, roadmap, or ledger files to the repository.
           required: true

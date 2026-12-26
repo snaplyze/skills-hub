@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please do not include secrets, private project data, or vulnerability details in a public issue. For security issues, use the private reporting link on the new issue page.
+        Thanks for the report. This issue is the single tracker record for the bug; include evidence, scope boundaries, and acceptance in the fields below. Do not add local plan or audit files to the repository. Please do not include secrets, private project data, or vulnerability details in a public issue. For security issues, use the private reporting link on the new issue page.
 
   - type: dropdown
     id: area
@@ -25,6 +25,19 @@ body:
         - Other
     validations:
       required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: How urgent is this bug? Maintainers may adjust it.
+      options:
+        - P0 — Critical
+        - P1 — High
+        - P2 — Medium
+        - P3 — Low
+    validations:
+      required: false
 
   - type: input
     id: harness
@@ -120,4 +133,6 @@ body:
         - label: This report does not contain secrets or private data.
           required: true
         - label: This is not a security vulnerability (those go through private reporting).
+          required: true
+        - label: I did not add local plan, audit, TODO, roadmap, or ledger files to the repository.
           required: true

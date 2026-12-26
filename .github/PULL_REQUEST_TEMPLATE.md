@@ -29,8 +29,9 @@
 - [ ] Sources and licenses are updated where needed.
 - [ ] Documentation and changelog are updated where needed.
 - [ ] The skill description still explains what it does and when to use it.
+- [ ] The change is linked to a tracker issue (or N/A), and no local plan, audit, TODO, roadmap, or ledger files were added.
 - [ ] I have read and followed the [contributing guide](https://github.com/snaplyze/skills-hub/blob/main/CONTRIBUTING.md).
 
 ## Related issue
 
-<!-- Closes #... or N/A -->
+<!-- Closes #... or N/A. Plans, audits, hypotheses, and progress belong in GitHub Issues. -->

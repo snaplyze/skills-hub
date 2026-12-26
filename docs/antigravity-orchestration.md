@@ -120,4 +120,4 @@ to audit each changed module independently and collect structured findings.
 - `tests/test_skill_suite.py` verifies the Antigravity routing contract, cross-skill trigger isolation, and absence of OpenCode-specific runtime terms in `skills/`.
 - `make check` runs the full repository validation suite.
 
-See [the plan](plan.md) for the task record and [`skills/orchestration/SKILL.md`](../skills/orchestration/SKILL.md) for the operational instructions.
+See [the issue tracker](https://github.com/snaplyze/skills-hub/issues) for the task record and [`skills/orchestration/SKILL.md`](../skills/orchestration/SKILL.md) for the operational instructions.
