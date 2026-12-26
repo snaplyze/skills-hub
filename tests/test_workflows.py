@@ -516,6 +516,40 @@ def test_unpinned_or_self_hosted_runner_fails(tmp_path: Path, runner: str, needl
     assert any(needle in msg for _, _, msg in errors)
 
 
+def test_allowlisted_garm_fallback_runner_is_restricted_to_trusted_workflows(tmp_path: Path) -> None:
+    owner_expr = check_workflows.TRUSTED_GARM_WORKFLOW_RUNNERS[".github/workflows/ci.yml"]
+    scheduled_expr = check_workflows.TRUSTED_GARM_WORKFLOW_RUNNERS[
+        ".github/workflows/link-audit.yml"
+    ]
+
+    for name, expr in (
+        ("ci.yml", owner_expr),
+        ("secret-scan.yml", owner_expr),
+        ("link-audit.yml", scheduled_expr),
+    ):
+        text = VALID_WORKFLOW.replace("runs-on: ubuntu-24.04", f"runs-on: >-\n      {expr}")
+        assert check_in_process(tmp_path, text, name=name) == []
+
+    # Disallowed on non-allowlisted workflows (e.g. release.yml, default test.yml).
+    for name in ("test.yml", "release.yml"):
+        text = VALID_WORKFLOW.replace("runs-on: ubuntu-24.04", f"runs-on: >-\n      {owner_expr}")
+        errors = check_in_process(tmp_path, text, name=name)
+        assert any("pinned GitHub-hosted runner" in msg for _, _, msg in errors)
+
+    # Disallowed when the fork-repo guard or fallback runner is weakened.
+    weakened = owner_expr.replace(
+        "github.event.pull_request.head.repo.full_name == github.repository", "true"
+    )
+    text = VALID_WORKFLOW.replace("runs-on: ubuntu-24.04", f"runs-on: >-\n      {weakened}")
+    errors = check_in_process(tmp_path, text, name="ci.yml")
+    assert any("pinned GitHub-hosted runner" in msg for _, _, msg in errors)
+
+    bad_fallback = owner_expr.replace("ubuntu-24.04", "ubuntu-latest")
+    text = VALID_WORKFLOW.replace("runs-on: ubuntu-24.04", f"runs-on: >-\n      {bad_fallback}")
+    errors = check_in_process(tmp_path, text, name="ci.yml")
+    assert any("pinned GitHub-hosted runner" in msg for _, _, msg in errors)
+
+
 def test_expression_or_non_scalar_run_fails_but_env_passes(tmp_path: Path) -> None:
     bad = VALID_WORKFLOW.replace("run: echo ok", "run: echo ${{ github.head_ref }}")
     assert bad != VALID_WORKFLOW
